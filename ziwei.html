@@ -657,8 +657,10 @@ function ZiweiYiDivine() {
   const MARITAL_LABEL = {
     '': '婚姻未填',
     single: '未婚',
-    married: '已婚'
-  };
+    married: '已婚',
+    divorced: '離婚',
+    widowed: gender === 'M' ? '鰥居（喪偶）' : '寡居（喪偶）'
+  }; // 2026-11-18 改下拉選單,選項一眼看得到
   const [targetYear, setTargetYear] = useState(new Date().getFullYear().toString());
   const [chart, setChart] = useState(null);
   const [chatHistory, setChatHistory] = useState([]);
@@ -713,6 +715,12 @@ function ZiweiYiDivine() {
   /* 【定盤與居住合併成一則】2026-09-22：居住那關是按鈕（必觸發）、定盤只是提示詞（勸告性），
      兩個「問完就停」互相排擠，實測是居住問了、定盤沒問。三格一次收。 */
   const [yzDing, setYzDing] = useState("");
+  const dingText = (d, m) => (d || "") + (m ? (d ? "；" : "") + "目前婚姻狀況：" + {
+    single: "未婚",
+    married: "已婚",
+    divorced: "離婚",
+    widowed: "喪偶"
+  }[m] : "");
   const YZ_DING = ["對，那年確實發生", "不對，沒這回事", "不確定／記不清"];
   const [dingDone, setDingDone] = useState(false);
   const YZ_PEOPLE = ["父（乾）", "母（坤）", "長男（震）", "長女（巽）", "次男（坎）", "次女（離）", "少男（艮）", "少女（兌）"];
@@ -1539,7 +1547,7 @@ function ZiweiYiDivine() {
     const verificationProtocol = `{{PROMPT:zw_verificationProtocol_7}}${verificationYear}年 (${verificationType}{{PROMPT:zw_verificationProtocol_8}}${verificationYear} 年的事件。\n   - **指令**：請退一步，驗證「上一個大限」：${prevDayunContext}。\n   - 這是定盤的關鍵，若兩個都對不上，請直說「時辰可能錯誤」。`;
     const gender = activeChart.userInfo.g;
     const _spouseWord = gender === 'M' ? '妻' : '夫';
-    const genderRoleProtocol = `【👫 性別與角色校正協議】\n- 命主為${gender === 'M' ? '乾造 (男)' : '坤造 (女)'}。\n` + (marital === 'married' ? `- 命主**已婚**，夫妻宮所指即其${_spouseWord}。` : marital === 'single' ? `- 命主**未婚**。夫妻宮講的是**未來配偶與婚緣之象**，**嚴禁**出現「您的${_spouseWord}子」「您太太」「您先生」這類把人講成已存在的說法。` : `- **婚姻狀態未提供。嚴禁預設已婚或未婚。**夫妻宮一律講「配偶／未來配偶」與婚緣之象；若該宮是本次提問重點，**先問清楚再往下說**。`) + `\n- 同理，子女宮不預設已有子女、田宅宮不預設已購屋。`;
+    const genderRoleProtocol = `【👫 性別與角色校正協議】\n- 命主為${gender === 'M' ? '乾造 (男)' : '坤造 (女)'}。\n` + (marital === 'married' ? `- 命主**已婚**，夫妻宮所指即其${_spouseWord}。` : marital === 'divorced' ? `- 命主**已離婚**（生離）。夫妻宮可對照過去那段婚姻何時、為何分開，也可講日後的婚緣之象；**嚴禁**把前配偶講成現在仍在身邊。` : marital === 'widowed' ? `- 命主**喪偶**（${gender === 'M' ? '鰥' : '寡'}，死別）。夫妻宮可對照配偶過世的年份與刑剋之象，也可講日後的婚緣之象；**嚴禁**把配偶講成仍在世，談到此事語氣要體恤。` : marital === 'single' ? `- 命主**未婚**。夫妻宮講的是**未來配偶與婚緣之象**，**嚴禁**出現「您的${_spouseWord}子」「您太太」「您先生」這類把人講成已存在的說法。` : `- **婚姻狀態未提供。嚴禁預設已婚或未婚。**夫妻宮一律講「配偶／未來配偶」與婚緣之象；若該宮是本次提問重點，**先問清楚再往下說**。`) + `\n- 同理，子女宮不預設已有子女、田宅宮不預設已購屋。`;
 
     // 【核心修正】梅易讀圖解卦口訣對應
     const hexName = result.ben.name;
@@ -2396,11 +2404,15 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
   }) : /*#__PURE__*/React.createElement(UserCheck, {
     size: 12,
     className: "text-red-600"
-  }), " ", gender === 'M' ? '乾造(男)' : '坤造(女)'), /*#__PURE__*/React.createElement("button", {
-    onClick: () => setMarital(m => m === '' ? 'single' : m === 'single' ? 'married' : ''),
+  }), " ", gender === 'M' ? '乾造(男)' : '坤造(女)'), /*#__PURE__*/React.createElement("select", {
+    value: marital,
+    onChange: e => setMarital(e.target.value),
     title: "\u672A\u586B\u6642\u4E0D\u6703\u9810\u8A2D\u60A8\u5DF2\u5A5A",
-    className: "font-bold bg-stone-100 px-2 rounded border border-stone-300 ml-1"
-  }, MARITAL_LABEL[marital])), /*#__PURE__*/React.createElement("div", {
+    className: "font-bold bg-stone-100 px-1 rounded border border-stone-300 ml-1"
+  }, Object.keys(MARITAL_LABEL).map(k => /*#__PURE__*/React.createElement("option", {
+    key: k,
+    value: k
+  }, MARITAL_LABEL[k])))), /*#__PURE__*/React.createElement("div", {
     className: "flex items-center gap-1"
   }, /*#__PURE__*/React.createElement("span", {
     className: "font-bold text-red-800"
@@ -2529,13 +2541,13 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
       gridTemplateRows: 'repeat(4, 1fr)'
     }
   }, /*#__PURE__*/React.createElement("div", {
-    className: "col-start-2 col-end-4 row-start-2 row-end-4 bg-white flex flex-col p-2 text-center relative border-[1px] border-amber-900"
+    className: "col-start-2 col-end-4 row-start-2 row-end-4 bg-white flex flex-col p-1 text-center relative border-[1px] border-amber-900 overflow-hidden"
   }, calendarData && /*#__PURE__*/React.createElement("div", {
-    className: "flex flex-col h-full justify-between py-2"
+    className: "flex flex-col h-full justify-between py-1 min-h-0"
   }, /*#__PURE__*/React.createElement("div", {
     className: "flex justify-between items-center px-4 border-b border-stone-200 pb-1"
   }, /*#__PURE__*/React.createElement("div", {
-    className: "text-xl font-black text-amber-900 flex items-center gap-1"
+    className: "text-xl font-black text-amber-900 flex items-center gap-1 whitespace-nowrap"
   }, chart.userInfo.g === 'M' ? '乾造' : '坤造', chart.userInfo.g === 'M' ? /*#__PURE__*/React.createElement("span", {
     className: "text-xs bg-blue-100 text-blue-800 px-1 rounded"
   }, "\u7537\u547D") : /*#__PURE__*/React.createElement("span", {
@@ -2543,11 +2555,11 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
   }, "\u5973\u547D")), /*#__PURE__*/React.createElement("div", {
     className: "flex flex-col items-end"
   }, /*#__PURE__*/React.createElement("div", {
-    className: "text-sm font-bold text-stone-600"
+    className: "text-sm font-bold text-stone-600 whitespace-nowrap"
   }, chart.bureauInfo.name), /*#__PURE__*/React.createElement("div", {
     className: "text-[10px] text-stone-400"
   }, "\u865B\u6B72 ", chart.userInfo.age))), disasterFlags.length > 0 && /*#__PURE__*/React.createElement("div", {
-    className: "mx-2 bg-red-100 border border-red-500 rounded p-1 text-[9px] text-red-800 font-bold animate-pulse text-left"
+    className: "mx-2 bg-red-100 border border-red-500 rounded p-1 text-[9px] text-red-800 font-bold animate-pulse text-left max-h-[4.6em] overflow-y-auto shrink"
   }, /*#__PURE__*/React.createElement("div", {
     className: "flex items-center gap-1 mb-1 border-b border-red-300"
   }, /*#__PURE__*/React.createElement(AlertCircle, {
@@ -2718,7 +2730,9 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     size: 12
   }))), /*#__PURE__*/React.createElement("div", {
     className: "whitespace-pre-wrap"
-  }, msg.text), msg.divination && /*#__PURE__*/React.createElement("div", {
+  }, String(msg.text).replace(/^#{1,6}\s+(.+)$/gm, "**$1**").split(/\*\*(.+?)\*\*/g).map((t, i) => i % 2 ? React.createElement("strong", {
+    key: i
+  }, t) : t)), msg.divination && /*#__PURE__*/React.createElement("div", {
     className: "mt-2 flex gap-2"
   }, /*#__PURE__*/React.createElement("button", {
     onClick: () => setIsImageModalOpen(true),
@@ -2733,7 +2747,33 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     size: 12
   }), " ", msg.yzMode || isYzAsk(msg.text) ? "請回答上面的提問：" : "請回饋事實，以利定盤："), /*#__PURE__*/React.createElement("div", {
     className: "flex flex-wrap gap-2"
-  }, (msg.yzMode || isYzAsk(msg.text)) && !dingDone && /*#__PURE__*/React.createElement("select", {
+  }, !(msg.yzMode || isYzAsk(msg.text)) && /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2 w-full"
+  }, /*#__PURE__*/React.createElement("select", {
+    value: yzDing,
+    onChange: e => {
+      setYzDing(e.target.value);
+      setInteractiveInput(dingText(e.target.value, marital));
+    },
+    className: "flex-1 text-xs border border-green-300 rounded px-2 py-1 bg-white focus:outline-none focus:border-green-500"
+  }, /*#__PURE__*/React.createElement("option", {
+    value: ""
+  }, "\u4E0A\u9762\u554F\u7684\u4E8B\u2026"), YZ_DING.map(x => /*#__PURE__*/React.createElement("option", {
+    key: x,
+    value: x
+  }, x))), /(婚姻|感情狀態|已婚|未婚)/.test(msg.text) && /*#__PURE__*/React.createElement("select", {
+    value: marital,
+    onChange: e => {
+      setMarital(e.target.value);
+      setInteractiveInput(dingText(yzDing, e.target.value));
+    },
+    className: "flex-1 text-xs border border-green-300 rounded px-2 py-1 bg-white focus:outline-none focus:border-green-500"
+  }, /*#__PURE__*/React.createElement("option", {
+    value: ""
+  }, "\u76EE\u524D\u5A5A\u59FB\u72C0\u6CC1\u2026"), [["single", "未婚"], ["married", "已婚"], ["divorced", "離婚"], ["widowed", "喪偶"]].map(([k, v]) => /*#__PURE__*/React.createElement("option", {
+    key: k,
+    value: k
+  }, v)))), (msg.yzMode || isYzAsk(msg.text)) && !dingDone && /*#__PURE__*/React.createElement("select", {
     value: yzDing,
     onChange: e => {
       setYzDing(e.target.value);
