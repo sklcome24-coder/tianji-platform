@@ -43,6 +43,10 @@
    本機開著時優先走 127.0.0.1,不繞外網。 */
 (function(){
   var LOCAL='http://127.0.0.1:8765', ROUTE='/xuankong';
+  /* 報告連結 …/xuankong.html#r=<工作 id>：報告存在分析主機 30 天。
+     固定入口不跟隧道換址，買家抄下的這條連結才不會失效（2026-12-01）。 */
+  var rid=(location.hash.match(/[#&]r=([A-Za-z0-9_-]{12})/)||[])[1];
+  if (rid) ROUTE='/xuankong/r/'+rid;
   var stat=document.getElementById('stat'), err=document.getElementById('err');
   function go(base){ location.replace(base+ROUTE); }
   function fail(){ stat.style.display='none'; err.style.display='block'; }
