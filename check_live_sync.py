@@ -37,6 +37,7 @@ PAGES = {
     "xuankong.html": None,
     "liuyao.html":   None,
     "backend.json":  None,
+    "assets/ziwei-insights.js": None,   # 技能包產生（make_platform_insights.py），紫微頁的六親應期、貴人、定盤都靠它
 }
 
 PROBLEMS: list[str] = []

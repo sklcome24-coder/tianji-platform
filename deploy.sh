@@ -31,7 +31,7 @@ if git diff --cached --quiet; then
 else
   git commit -q -m "$MSG
 
-Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>" && echo "  ✔ $(git log --oneline -1)"
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" && echo "  ✔ $(git log --oneline -1)"
 fi
 
 echo "【3/5】推送"

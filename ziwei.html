@@ -80,6 +80,7 @@
     
     <script src="assets/saved_resource.js"></script><!-- Tailwind 瀏覽器版，本地 -->
     
+    <script src="assets/ziwei-insights.js"></script><!-- 六親應期、關鍵貴人、夫妻定盤（技能包產生，勿手改） -->
     <script src="assets/react.js"></script>
     <script src="assets/react-dom.js"></script>
     <script src="assets/icons.js"></script><!-- Babel 已於建置期用掉，執行期不需要 -->
@@ -373,6 +374,10 @@ const pcmToWav = (base64PCM, sampleRate = 24000) => {
   return buffer;
 };
 const getZhiIndexFromHour = hour => typeof hour !== 'number' || isNaN(hour) ? 0 : hour >= 23 || hour < 1 ? 0 : Math.floor((hour + 1) / 2);
+/* 「幾歲失去最重要的人」「關鍵貴人在哪裡」與離婚、再婚、喪偶的觸發詞（2026-12-05，與技能包同）：命中才把 ZiweiInsights 算好的段落送進提示詞。 */
+const LOSS_RX = /失去|過世|去世|離世|往生|喪(?:父|母|偶|夫|妻)|送終|最重要的人|刑剋|[剋克](?:父|母|夫|妻)|生離死別|誰先走/;
+const GUI_RX = /貴人|提拔|靠山|助力|小人/;
+const MARRIAGE_RX = /離婚|離異|婚變|二婚|再婚|生離|死別|守寡|寡居|鰥|喪偶|[剋克](?:夫|妻)|白頭偕老|會不會離/;
 const getYinPalaceGanIndex = yearGanIdx => (2 + yearGanIdx % 5 * 2) % 10;
 const getBureau = (mingGanIdx, mingZhiIdx) => {
   let cycleIndex = -1;
@@ -661,6 +666,7 @@ function ZiweiYiDivine() {
     divorced: '離婚',
     widowed: gender === 'M' ? '鰥居（喪偶）' : '寡居（喪偶）'
   }; // 2026-11-18 改下拉選單,選項一眼看得到
+  const [maritalYear, setMaritalYear] = useState(''); // 西元四位數；只在離婚、喪偶時用（2026-12-05 夫妻定盤）
   const [targetYear, setTargetYear] = useState(new Date().getFullYear().toString());
   const [chart, setChart] = useState(null);
   const [chatHistory, setChatHistory] = useState([]);
@@ -1283,7 +1289,22 @@ function ZiweiYiDivine() {
           name: `${targetYearGan}${DI_ZHI[targetZhiIdx]}`,
           palaceName: palaces[targetZhiIdx].name
         },
-        alertFlags
+        alertFlags,
+        /* 六親應期、關鍵貴人、夫妻定盤（2026-12-05）：只進提示詞、不貼畫面；包 try，這一層出錯不可拖垮排盤 */
+        insights: (() => {
+          try {
+            return window.ZiweiInsights ? window.ZiweiInsights.analyze({
+              palaces,
+              birthYear: safeYear,
+              gender: inputs.gender,
+              timeZhiIdx,
+              nowYear: new Date().getFullYear()
+            }) : null;
+          } catch (e) {
+            console.error(e);
+            return null;
+          }
+        })()
       };
       if (!returnOnly) {
         setChart(calculatedChart);
@@ -1447,10 +1468,14 @@ function ZiweiYiDivine() {
     if (!chart) return;
     /* 雲端版：金鑰可留空，未填時由後端 RAG 的備援金鑰處理，不擋操作 */
     const parentMsg = chatHistory[parentMsgIndex];
+    // 只填了年份格、沒打字：答案就是那一年（對盤結果由 generatePrompt 依 maritalYear 算，不靠這句）
+    answer = String(answer || "").trim() || (parentMsg.askYear && /^\d{4}$/.test(maritalYear) ? `是 ${maritalYear} 年` : "");
+    // 還沒填年份：追問的提示詞叫模型「請他填進回覆框的那一年格」，下一則的回覆框就要真的有那一格
+    const yearStill = (marital === 'divorced' || marital === 'widowed') && !/^\d{4}$/.test(maritalYear) && !!chart.insights;
     // 成卦要在清空兩個下拉「之前」算——順序顛倒就取到空字串，卦算不出來。
     const yzHex = yzHexContext(yzPerson, yzDir);
     const dingRule = yzDing.startsWith("不對") ? `\n【定盤結果（使用者作答，確定性）】不對——那一年沒發生。\n- **指令**：本則只講「時辰可能有誤」，請他回去確認出生證明或問長輩。\n- **禁止**：不得給陽宅配置建議、不得斷流年吉凶——盤未定之前，依盤而來的建議都不算數。` : yzDing ? `\n【定盤結果（使用者作答，確定性）】${yzDing}——可接續論斷。${yzDing.startsWith("不確定") ? "請在回覆開頭一句話註明「此盤尚未經往事確認」。" : ""}` : "";
-    const combinedContext = `【用戶針對前一輪提問的回饋】\n- 原問題背景：${parentMsg.text} (上下文)\n- 用戶回答：${answer}\n- 系統指令：請根據用戶確認的「事實」，對命盤進行最終校準與解說。` + yzHex;
+    const combinedContext = `【用戶針對前一輪提問的回饋】\n- 原問題背景：${parentMsg.text} (上下文)\n- 用戶回答：${answer}\n- 系統指令：請根據用戶確認的「事實」，對命盤進行最終校準與解說。` + dingRule + yzHex;
     setInteractiveInput("");
     setYzPerson("");
     setYzDir("");
@@ -1489,7 +1514,8 @@ function ZiweiYiDivine() {
         year: chart.liunian.year,
         ganZhi: chart.liunian.name,
         isFollowUp: true,
-        needsInteraction: needsAnswer(aiText)
+        askYear: yearStill,
+        needsInteraction: yearStill || needsAnswer(aiText)
       }]);
     } catch (e) {
       setChatHistory(prev => [...prev, {
@@ -1587,6 +1613,34 @@ function ZiweiYiDivine() {
     /* 【十二宮星曜表】一行一宮，讓模型看得到整張底圖而不是三宮。 */
     const 全宮 = `【十二宮星曜】\n` + activeChart.palaces.map(p => `- ${p.name}宮（${p.gan}${p.zhi}）${p.isMing ? '【命】' : ''}${p.isShen ? '【身】' : ''}` + `${p.dayun ? `[大限 ${p.dayun}]` : ''}：` + (p.stars.map(starLabel).join('、') || '無主星')).join('\n');
     const scanContext = `【六親宮位掃描】\n- ${getPalaceStars('父母')}\n- ${getPalaceStars('子女')}\n- ${getPalaceStars('夫妻')}\n- 當前流年：${activeChart.liunian.year} (${activeChart.liunian.name})`;
+    /* 【六親應期／關鍵貴人／夫妻定盤】2026-12-05：問到才送；年歲、公元年、出處都由 assets/ziwei-insights.js 算好，模型只負責講。 */
+    const _wantLoss = LOSS_RX.test(userQ),
+      _wantGui = GUI_RX.test(userQ),
+      _wantFuqi = _wantLoss || MARRIAGE_RX.test(userQ);
+    /* 離婚、喪偶：每一則都帶【定盤：已知往事】——沒填年份就試問，填了就逐年對盤，並把同一天十二個時辰各排一盤對照。 */
+    const _again = marital === 'divorced' || marital === 'widowed',
+      _my = /^\d{4}$/.test(maritalYear) ? +maritalYear : 0;
+    const _h0 = parseInt(String(birthTimeStr || '0').split(':')[0], 10) || 0;
+    const _scan = _again && _my && window.ZiweiInsights ? window.ZiweiInsights.hourScan(k => {
+      const c = calculateChart(activeChart.liunian.year, {
+        year: birthYear,
+        month: birthMonth,
+        day: birthDay,
+        time: `${k ? 2 * k - 1 : _h0 >= 23 ? 23 : 0}:00`,
+        gender: activeChart.userInfo.g
+      }, true); // 子時沿用本盤的早／晚子
+      return c && c.insights;
+    }, _my, getZhiIndexFromHour(_h0)) : null;
+    const insightContext = activeChart.insights && window.ZiweiInsights && (_wantFuqi || _wantGui || _again) ? window.ZiweiInsights.toPrompt(activeChart.insights, {
+      六親: _wantLoss,
+      貴人: _wantGui,
+      夫妻: _wantFuqi,
+      婚姻: marital,
+      定盤: _again,
+      婚姻年: _my,
+      時辰對照: _scan,
+      追問: isFollowUp
+    }) : "";
     const findStarPalace = star => {
       const p = activeChart.palaces.find(pp => pp.stars.some(s => s.name === star));
       return p ? `${star}(在${p.name}宮)` : `${star}(未入盤)`;
@@ -1674,7 +1728,7 @@ ${tianJiText}
     const coreSystemLogic = `{{PROMPT:zw_coreSystemLogic_1}}${showDisaster ? `{{PROMPT:zw_coreSystemLogic_2}}` : `{{PROMPT:zw_coreSystemLogic_3}}`}
 
 ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreSystemLogic_5}}`;
-    return `${timeAnchor}\n----------------\n${coreSystemLogic}\n----------------\n${baziText}\n${底圖}\n${全宮}\n${scanContext}\n${siHuaContext}\n${chartContext}\n${topicContext}\n${prevDayunContext}\n${divContext}\n${taskInstruction}\n${disasterContext}\n${verificationProtocol}\n${genderRoleProtocol}\n【用戶問題】：${userQ}`;
+    return `${timeAnchor}\n----------------\n${coreSystemLogic}\n----------------\n${baziText}\n${底圖}\n${全宮}\n${scanContext}\n${insightContext}\n${siHuaContext}\n${chartContext}\n${topicContext}\n${prevDayunContext}\n${divContext}\n${taskInstruction}\n${disasterContext}\n${verificationProtocol}\n${genderRoleProtocol}\n【用戶問題】：${userQ}`;
   };
 
   // Gemini 的 content.parts 是**陣列**，模型可以把回答分成多段回來。
@@ -1757,6 +1811,9 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
         setHighlightedIndices(getRelatedPalaces(guanLu.id));
         topicPalaceData = guanLu;
       }
+    } else if (!isFollowUpAction && (LOSS_RX.test(text) || GUI_RX.test(text))) {
+      // 這兩題的資料在提示詞裡（insightContext）；畫面上只把相關的宮框起來
+      setHighlightedIndices(LOSS_RX.test(text) ? activeChart.palaces.filter(p => p.name === '父母' || p.name === '夫妻').map(p => p.id) : activeChart.palaces.filter(p => p.stars.some(s => s.name === '天魁' || s.name === '天鉞')).map(p => p.id));
     } else if (!isFollowUpAction) {
       const PALACE_MAPPING = {
         '父': '父母',
@@ -1827,6 +1884,8 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     // 【核心防重複邏輯】：判斷這個命盤+流年是不是已經警告過了
     const currentSignature = `${birthYear}-${birthMonth}-${birthDay}-${birthTimeStr}-${activeChart.liunian.year}`;
     const includeDisaster = lastWarnedSignature.current !== currentSignature;
+    // 這一則有沒有試問離婚／喪偶那一年：由程式決定、不解析模型的字；有就在回覆框開年份格（與 generatePrompt 的條件一致）
+    const askYear = (marital === 'divorced' || marital === 'widowed') && !/^\d{4}$/.test(maritalYear) && !isFollowUpAction && !!activeChart.insights;
     try {
       // 將 isFollowUpAction 與 includeDisaster 帶入 prompt 產生器
       const prompt = generatePrompt(text, divRes, activeChart, isFollowUpAction, hasLocal, topicPalaceData, isAgentMode, inquiryTimeData, includeDisaster);
@@ -1868,8 +1927,9 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
         ganZhi: activeChart.liunian.name,
         isFollowUp: isFollowUpAction,
         inquiryTime: inquiryTimeData,
-        needsInteraction: yzAsk || needsAnswer(aiText),
-        yzMode: yzAsk
+        needsInteraction: yzAsk || askYear || needsAnswer(aiText),
+        yzMode: yzAsk,
+        askYear
       }]); /* 2026-09-10 第二次修：只要有問號就開框，不限句尾—— 模型會把問句寫在段落中間、用句號收尾又不寫「請問」，句尾判定不成立就整個框沒生成。 */ /* 2026-09-10：原本只認「請問」「驗證」二詞，模型寫成「您是家中長子嗎？」就不開框， 而陽宅必須先問誰住、住哪個方位才能成卦——問了無處可答＝把人卡死在半路。 */
     } catch (e) {
       setChatHistory(prev => [...prev, {
@@ -2412,7 +2472,16 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
   }, Object.keys(MARITAL_LABEL).map(k => /*#__PURE__*/React.createElement("option", {
     key: k,
     value: k
-  }, MARITAL_LABEL[k])))), /*#__PURE__*/React.createElement("div", {
+  }, MARITAL_LABEL[k]))), (marital === 'divorced' || marital === 'widowed') && /*#__PURE__*/React.createElement("input", {
+    type: "text",
+    inputMode: "numeric",
+    maxLength: 4,
+    placeholder: "\u54EA\u5E74",
+    value: maritalYear,
+    onChange: e => /^\d{0,4}$/.test(e.target.value) && setMaritalYear(e.target.value),
+    title: "\u96E2\u5A5A\uFF0F\u55AA\u5076\u662F\u897F\u5143\u54EA\u4E00\u5E74\uFF1F\u586B\u4E86\u7CFB\u7D71\u6703\u62FF\u4F86\u5C0D\u76E4\uFF08\u5B9A\u76E4\uFF09",
+    className: "border-b border-stone-300 w-12 text-center bg-transparent ml-1"
+  })), /*#__PURE__*/React.createElement("div", {
     className: "flex items-center gap-1"
   }, /*#__PURE__*/React.createElement("span", {
     className: "font-bold text-red-800"
@@ -2747,7 +2816,18 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     size: 12
   }), " ", msg.yzMode || isYzAsk(msg.text) ? "請回答上面的提問：" : "請回饋事實，以利定盤："), /*#__PURE__*/React.createElement("div", {
     className: "flex flex-wrap gap-2"
-  }, !(msg.yzMode || isYzAsk(msg.text)) && /*#__PURE__*/React.createElement("div", {
+  }, msg.askYear && (marital === 'divorced' || marital === 'widowed') && /*#__PURE__*/React.createElement("label", {
+    className: "w-full flex items-center gap-2 text-xs text-green-900"
+  }, marital === 'widowed' ? "那一年（西元）" : "分開那年（西元）", /*#__PURE__*/React.createElement("input", {
+    type: "text",
+    inputMode: "numeric",
+    maxLength: 4,
+    placeholder: "\u4F8B\u5982 2015",
+    value: maritalYear,
+    onChange: e => /^\d{0,4}$/.test(e.target.value) && setMaritalYear(e.target.value),
+    onKeyDown: e => e.key === 'Enter' && handleInteractiveSubmit(interactiveInput, idx),
+    className: "w-20 border border-green-300 rounded px-2 py-1 bg-white focus:outline-none focus:border-green-500"
+  }), "\u586B\u4E86\uFF0C\u7CFB\u7D71\u6703\u62FF\u9019\u4E00\u5E74\u5C0D\u76E4"), !(msg.yzMode || isYzAsk(msg.text)) && /*#__PURE__*/React.createElement("div", {
     className: "flex gap-2 w-full"
   }, /*#__PURE__*/React.createElement("select", {
     value: yzDing,
@@ -2829,7 +2909,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     className: "bg-white border-t border-stone-200 p-2 shrink-0 space-y-2"
   }, chart ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "flex gap-2 overflow-x-auto no-scrollbar pb-1"
-  }, ['今年運勢', '大運分析', '事業升遷', '投資財運', '感情婚姻'].map(t => /*#__PURE__*/React.createElement("button", {
+  }, ['今年運勢', '關鍵貴人在哪裡', '幾歲失去最重要的人', '大運分析', '事業升遷', '投資財運', '感情婚姻'].map(t => /*#__PURE__*/React.createElement("button", {
     key: t,
     onClick: () => handleSendText(t),
     className: "shrink-0 px-3 py-1 text-xs font-bold rounded-full border bg-stone-50 text-stone-600 hover:bg-amber-100 hover:border-amber-500 hover:text-amber-900 transition-colors"
