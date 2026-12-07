@@ -1331,7 +1331,12 @@ function ZiweiYiDivine() {
   };
   const handlePalaceClick = idx => setHighlightedIndices(getRelatedPalaces(idx));
   const handleLocalSave = () => {
-    if (isSaving || !chart) return;
+    if (isSaving) return;
+    if (!chart) {
+      setSaveStatus("請先排盤再存檔");
+      setTimeout(() => setSaveStatus(""), 4000);
+      return;
+    }
     setIsSaving(true);
     setSaveStatus("存檔中...");
     const newRecord = {
@@ -1355,13 +1360,14 @@ function ZiweiYiDivine() {
       records.push(newRecord);
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(records));
       setCloudRecords(records.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)));
-      setSaveStatus("成功");
+      setSaveStatus("✓ 已存檔，按「讀檔」可看到");
     } catch (e) {
       console.error(e);
-      setSaveStatus("失敗: 空間不足");
+      const why = String(e && e.name) + String(e && e.message);
+      setSaveStatus(/quota/i.test(why) || e && e.code === 22 ? "存檔失敗：空間滿了，請按「讀檔」刪幾筆舊紀錄再存" : e && e.name === "SecurityError" ? "存檔失敗：這個瀏覽器不讓網頁存資料（無痕模式或封鎖了網站資料）" : "存檔失敗：" + (e && e.message || e));
     } finally {
       setIsSaving(false);
-      setTimeout(() => setSaveStatus(""), 2000);
+      setTimeout(() => setSaveStatus(""), 4000);
     }
   };
   const handleLoadRecord = rec => {
@@ -2265,7 +2271,9 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     className: "flex-1 overflow-y-auto space-y-2"
   }, cloudRecords.length === 0 ? /*#__PURE__*/React.createElement("div", {
     className: "text-center text-stone-500 mt-10"
-  }, "\u5C1A\u7121\u5B58\u6A94\u7D00\u9304") : cloudRecords.map(rec => /*#__PURE__*/React.createElement("div", {
+  }, "\u5C1A\u7121\u5B58\u6A94\u7D00\u9304", /*#__PURE__*/React.createElement("div", {
+    className: "text-xs mt-2"
+  }, "\u7D00\u9304\u53EA\u5B58\u5728\u9019\u53F0\u88DD\u7F6E\u7684\u9019\u500B\u700F\u89BD\u5668\u88E1\uFF1B\u63DB\u624B\u6A5F\u3001\u63DB\u700F\u89BD\u5668\u6216\u7528\u7121\u75D5\u6A21\u5F0F\u90FD\u770B\u4E0D\u5230\u3002")) : cloudRecords.map(rec => /*#__PURE__*/React.createElement("div", {
     key: rec.id,
     onClick: () => handleLoadRecord(rec),
     className: "bg-white p-3 rounded shadow cursor-pointer hover:bg-amber-50 flex justify-between items-center group"
@@ -2415,7 +2423,11 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     className: "animate-spin"
   }) : /*#__PURE__*/React.createElement(Save, {
     size: 14
-  })))), /*#__PURE__*/React.createElement("div", {
+  }), " \u5B58\u6A94"))), saveStatus && /*#__PURE__*/React.createElement("div", {
+    className: "fixed inset-x-0 top-14 z-50 flex justify-center pointer-events-none"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: `mx-3 px-4 py-2 rounded-2xl shadow-lg text-sm font-bold text-white text-center ${/失敗|請先/.test(saveStatus) ? 'bg-red-600' : 'bg-green-700'}`
+  }, saveStatus)), /*#__PURE__*/React.createElement("div", {
     className: "bg-white border-b border-stone-300 p-2 shrink-0 flex flex-wrap gap-2 justify-center text-sm items-center z-10"
   }, !isLunarLibLoaded && /*#__PURE__*/React.createElement("span", {
     className: "text-xs text-red-500 flex items-center gap-1"
