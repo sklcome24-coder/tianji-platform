@@ -666,7 +666,7 @@ function ZiweiYiDivine() {
     divorced: '離婚',
     widowed: gender === 'M' ? '鰥居（喪偶）' : '寡居（喪偶）'
   }; // 2026-11-18 改下拉選單,選項一眼看得到
-  const [maritalYear, setMaritalYear] = useState(''); // 西元四位數；只在離婚、喪偶時用（2026-12-05 夫妻定盤）
+  const [maritalYear, setMaritalYear] = useState(''); // 西元四位數；只在喪偶時用（離婚 2026-12-08 起不對年份）（2026-12-05 夫妻定盤）
   const [targetYear, setTargetYear] = useState(new Date().getFullYear().toString());
   const [chart, setChart] = useState(null);
   const [chatHistory, setChatHistory] = useState([]);
@@ -1477,7 +1477,7 @@ function ZiweiYiDivine() {
     // 只填了年份格、沒打字：答案就是那一年（對盤結果由 generatePrompt 依 maritalYear 算，不靠這句）
     answer = String(answer || "").trim() || (parentMsg.askYear && /^\d{4}$/.test(maritalYear) ? `是 ${maritalYear} 年` : "");
     // 還沒填年份：追問的提示詞叫模型「請他填進回覆框的那一年格」，下一則的回覆框就要真的有那一格
-    const yearStill = (marital === 'divorced' || marital === 'widowed') && !/^\d{4}$/.test(maritalYear) && !!chart.insights;
+    const yearStill = marital === 'widowed' && !/^\d{4}$/.test(maritalYear) && !!chart.insights;
     // 成卦要在清空兩個下拉「之前」算——順序顛倒就取到空字串，卦算不出來。
     const yzHex = yzHexContext(yzPerson, yzDir);
     const dingRule = yzDing.startsWith("不對") ? `\n【定盤結果（使用者作答，確定性）】不對——那一年沒發生。\n- **指令**：本則只講「時辰可能有誤」，請他回去確認出生證明或問長輩。\n- **禁止**：不得給陽宅配置建議、不得斷流年吉凶——盤未定之前，依盤而來的建議都不算數。` : yzDing ? `\n【定盤結果（使用者作答，確定性）】${yzDing}——可接續論斷。${yzDing.startsWith("不確定") ? "請在回覆開頭一句話註明「此盤尚未經往事確認」。" : ""}` : "";
@@ -1579,7 +1579,7 @@ function ZiweiYiDivine() {
     const verificationProtocol = `{{PROMPT:zw_verificationProtocol_7}}${verificationYear}年 (${verificationType}{{PROMPT:zw_verificationProtocol_8}}${verificationYear} 年的事件。\n   - **指令**：請退一步，驗證「上一個大限」：${prevDayunContext}。\n   - 這是定盤的關鍵，若兩個都對不上，請直說「時辰可能錯誤」。`;
     const gender = activeChart.userInfo.g;
     const _spouseWord = gender === 'M' ? '妻' : '夫';
-    const genderRoleProtocol = `【👫 性別與角色校正協議】\n- 命主為${gender === 'M' ? '乾造 (男)' : '坤造 (女)'}。\n` + (marital === 'married' ? `- 命主**已婚**，夫妻宮所指即其${_spouseWord}。` : marital === 'divorced' ? `- 命主**已離婚**（生離）。夫妻宮可對照過去那段婚姻何時、為何分開，也可講日後的婚緣之象；**嚴禁**把前配偶講成現在仍在身邊。` : marital === 'widowed' ? `- 命主**喪偶**（${gender === 'M' ? '鰥' : '寡'}，死別）。夫妻宮可對照配偶過世的年份與刑剋之象，也可講日後的婚緣之象；**嚴禁**把配偶講成仍在世，談到此事語氣要體恤。` : marital === 'single' ? `- 命主**未婚**。夫妻宮講的是**未來配偶與婚緣之象**，**嚴禁**出現「您的${_spouseWord}子」「您太太」「您先生」這類把人講成已存在的說法。` : `- **婚姻狀態未提供。嚴禁預設已婚或未婚。**夫妻宮一律講「配偶／未來配偶」與婚緣之象；若該宮是本次提問重點，**先問清楚再往下說**。`) + `\n- 同理，子女宮不預設已有子女、田宅宮不預設已購屋。`;
+    const genderRoleProtocol = `【👫 性別與角色校正協議】\n- 命主為${gender === 'M' ? '乾造 (男)' : '坤造 (女)'}。\n` + (marital === 'married' ? `- 命主**已婚**，夫妻宮所指即其${_spouseWord}。` : marital === 'divorced' ? `- 命主**已離婚**（生離）。夫妻宮可講那段婚姻的緣由之象與日後的婚緣之象，**不主動提、不猜、也不試問離婚是哪一年**（他自己講了就照他說的，不評對不對得上盤）；**嚴禁**把前配偶講成現在仍在身邊。` : marital === 'widowed' ? `- 命主**喪偶**（${gender === 'M' ? '鰥' : '寡'}，死別）。夫妻宮可對照配偶過世的年份與刑剋之象，也可講日後的婚緣之象；**嚴禁**把配偶講成仍在世，談到此事語氣要體恤。` : marital === 'single' ? `- 命主**未婚**。夫妻宮講的是**未來配偶與婚緣之象**，**嚴禁**出現「您的${_spouseWord}子」「您太太」「您先生」這類把人講成已存在的說法。` : `- **婚姻狀態未提供。嚴禁預設已婚或未婚。**夫妻宮一律講「配偶／未來配偶」與婚緣之象；若該宮是本次提問重點，**先問清楚再往下說**。`) + `\n- 同理，子女宮不預設已有子女、田宅宮不預設已購屋。`;
 
     // 【核心修正】梅易讀圖解卦口訣對應
     const hexName = result.ben.name;
@@ -1623,8 +1623,8 @@ function ZiweiYiDivine() {
     const _wantLoss = LOSS_RX.test(userQ),
       _wantGui = GUI_RX.test(userQ),
       _wantFuqi = _wantLoss || MARRIAGE_RX.test(userQ);
-    /* 離婚、喪偶：每一則都帶【定盤：已知往事】——沒填年份就試問，填了就逐年對盤，並把同一天十二個時辰各排一盤對照。 */
-    const _again = marital === 'divorced' || marital === 'widowed',
+    /* 喪偶：每一則都帶【定盤：已知往事】（離婚 2026-12-08 起不對年份，見 ziwei-insights.js MARITAL.divorced）——沒填年份就試問，填了就逐年對盤，並把同一天十二個時辰各排一盤對照。 */
+    const _again = marital === 'widowed',
       _my = /^\d{4}$/.test(maritalYear) ? +maritalYear : 0;
     const _h0 = parseInt(String(birthTimeStr || '0').split(':')[0], 10) || 0;
     const _scan = _again && _my && window.ZiweiInsights ? window.ZiweiInsights.hourScan(k => {
@@ -1890,8 +1890,8 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     // 【核心防重複邏輯】：判斷這個命盤+流年是不是已經警告過了
     const currentSignature = `${birthYear}-${birthMonth}-${birthDay}-${birthTimeStr}-${activeChart.liunian.year}`;
     const includeDisaster = lastWarnedSignature.current !== currentSignature;
-    // 這一則有沒有試問離婚／喪偶那一年：由程式決定、不解析模型的字；有就在回覆框開年份格（與 generatePrompt 的條件一致）
-    const askYear = (marital === 'divorced' || marital === 'widowed') && !/^\d{4}$/.test(maritalYear) && !isFollowUpAction && !!activeChart.insights;
+    // 這一則有沒有試問喪偶那一年（離婚 2026-12-08 起不問年份）：由程式決定、不解析模型的字；有就在回覆框開年份格（與 generatePrompt 的條件一致）
+    const askYear = marital === 'widowed' && !/^\d{4}$/.test(maritalYear) && !isFollowUpAction && !!activeChart.insights;
     try {
       // 將 isFollowUpAction 與 includeDisaster 帶入 prompt 產生器
       const prompt = generatePrompt(text, divRes, activeChart, isFollowUpAction, hasLocal, topicPalaceData, isAgentMode, inquiryTimeData, includeDisaster);
@@ -2484,14 +2484,14 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
   }, Object.keys(MARITAL_LABEL).map(k => /*#__PURE__*/React.createElement("option", {
     key: k,
     value: k
-  }, MARITAL_LABEL[k]))), (marital === 'divorced' || marital === 'widowed') && /*#__PURE__*/React.createElement("input", {
+  }, MARITAL_LABEL[k]))), marital === 'widowed' && /*#__PURE__*/React.createElement("input", {
     type: "text",
     inputMode: "numeric",
     maxLength: 4,
     placeholder: "\u54EA\u5E74",
     value: maritalYear,
     onChange: e => /^\d{0,4}$/.test(e.target.value) && setMaritalYear(e.target.value),
-    title: "\u96E2\u5A5A\uFF0F\u55AA\u5076\u662F\u897F\u5143\u54EA\u4E00\u5E74\uFF1F\u586B\u4E86\u7CFB\u7D71\u6703\u62FF\u4F86\u5C0D\u76E4\uFF08\u5B9A\u76E4\uFF09",
+    title: "\u55AA\u5076\u662F\u897F\u5143\u54EA\u4E00\u5E74\uFF1F\u586B\u4E86\u7CFB\u7D71\u6703\u62FF\u4F86\u5C0D\u76E4\uFF08\u5B9A\u76E4\uFF09",
     className: "border-b border-stone-300 w-12 text-center bg-transparent ml-1"
   })), /*#__PURE__*/React.createElement("div", {
     className: "flex items-center gap-1"
@@ -2828,9 +2828,9 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     size: 12
   }), " ", msg.yzMode || isYzAsk(msg.text) ? "請回答上面的提問：" : "請回饋事實，以利定盤："), /*#__PURE__*/React.createElement("div", {
     className: "flex flex-wrap gap-2"
-  }, msg.askYear && (marital === 'divorced' || marital === 'widowed') && /*#__PURE__*/React.createElement("label", {
+  }, msg.askYear && marital === 'widowed' && /*#__PURE__*/React.createElement("label", {
     className: "w-full flex items-center gap-2 text-xs text-green-900"
-  }, marital === 'widowed' ? "那一年（西元）" : "分開那年（西元）", /*#__PURE__*/React.createElement("input", {
+  }, "那一年（西元）", /*#__PURE__*/React.createElement("input", {
     type: "text",
     inputMode: "numeric",
     maxLength: 4,
