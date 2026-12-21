@@ -798,7 +798,8 @@
             } catch (e) { console.error(e); return null; }
           };
           
-          useEffect(() => { if (isLunarLibLoaded) calculateChart(); }, [isLunarLibLoaded]);
+          // 流年預設照農曆年：國曆元旦到除夕之間，農曆還在前一年（流年干支與虛歲都以正月初一為界）
+          useEffect(() => { if (isLunarLibLoaded) { const y = window.Solar.fromDate(new Date()).getLunar().getYear(); setTargetYear(y.toString()); calculateChart(y); } }, [isLunarLibLoaded]);
 
           const adjustYear = (delta) => { const next = (parseInt(targetYear) || 2026) + delta; setTargetYear(next.toString()); calculateChart(next); };
           const handlePalaceClick = (idx) => setHighlightedIndices(getRelatedPalaces(idx));
@@ -880,7 +881,8 @@
               const now = new Date();
               let verificationYear = activeChart.liunian.year; let verificationType = "本年度";
               if (window.Solar && window.Lunar) {
-                  try { if (now.getMonth() < 3) { verificationYear = activeChart.liunian.year - 1; verificationType = "去年(驗證用)"; } } catch(e) {}
+                  // 農曆年還沒過時，看的就是快過完的這一年，直接驗它；過了正月初一才是「年初」，要退一年
+                  try { const ly = window.Solar.fromDate(now).getLunar().getYear(); if (now.getMonth() < 3 && !(ly < now.getFullYear() && activeChart.liunian.year === ly)) { verificationYear = activeChart.liunian.year - 1; verificationType = "去年(驗證用)"; } } catch(e) {}
               }
               let prevDayunContext = "";
               if (activeChart.prevDayunIdx !== -1) {
