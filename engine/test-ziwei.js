@@ -197,6 +197,45 @@ console.log('【一】安星口訣對照');
       `22時農曆${a.lunar.day}日 / 23時農曆${b.lunar.day}日`);
 }
 
+// ── 以下三組是天紀 v3 的規則（inputs.v3 才用） ──
+// 晚子時（天紀第04集）：日子還是今天，過 12 點才換日；早子、晚子排出來的盤一樣，只有八字時柱不同
+const mkBirth = (y, m, d, hour, minute = 30, gender = 'M') =>
+  E.buildChart({ year: y, month: m, day: d, hour, minute, gender, targetYear: 2026, v3: true }, { Solar });
+{
+  // 平日、農曆月底、除夕、節氣交接日（2000-02-04 立春 20:40）都要成立
+  for (const [y, m, d] of [[1984, 1, 1], [2000, 3, 10], [2000, 3, 5], [2001, 1, 23], [2000, 2, 4]]) {
+    const early = mkBirth(y, m, d, 0), late = mkBirth(y, m, d, 23);
+    chk(`晚子時與當天早子時同盤 ${y}-${m}-${d}`, JSON.stringify(late.palaces) === JSON.stringify(early.palaces)
+      && late.lunar.day === early.lunar.day && late.bazi.dayGanZhi === early.bazi.dayGanZhi,
+      `早子農曆${early.lunar.day}日 ${early.bazi.dayGanZhi} / 晚子農曆${late.lunar.day}日 ${late.bazi.dayGanZhi}`);
+  }
+  const b = mkBirth(1984, 1, 1, 23).bazi;
+  chk('晚子時八字：日柱當天、時干依次日起子', b.dayGanZhi === '甲午' && b.timeGanZhi === '丙子', `${b.dayGanZhi}日 ${b.timeGanZhi}時`);
+}
+
+// 閏月生人作下月論，不分上下半月（天紀第04集：閏四月排到五月）
+{
+  const pos = (c, n) => c.palaces.findIndex(p => p.stars.some(s => s.name === n));
+  // 2001 閏四月：國曆 5/23（初一）、6/6（十五）、6/7（十六）、6/20（廿九）；左輔辰起正月順行，五月在申（8）
+  for (const [m, d] of [[5, 23], [6, 6], [6, 7], [6, 20]]) {
+    const c = mkBirth(2001, m, d, 10);
+    chk(`閏四月作五月論 2001-${m}-${d}`, c.lunar.isLeap && c.lunar.month === 4 && pos(c, '左輔') === 8, `閏${c.lunar.month}月${c.lunar.day}日 左輔在${Z[pos(c, '左輔')]}`);
+  }
+}
+
+// 虛歲照農曆年算：元旦到除夕出生的人，農曆還在前一年，出生即一歲、過正月初一加一歲
+{
+  const at = (y, m, d, T, hour = 10) => E.buildChart({ year: y, month: m, day: d, hour, minute: 30, gender: 'M', targetYear: T, v3: true }, { Solar });
+  for (const [y, m, d, T, want, why, h] of [
+    [1984, 1, 1, 2026, 44, '癸亥年十一月'], [1984, 2, 1, 2026, 44, '癸亥年除夕'], [1984, 2, 1, 2026, 44, '除夕晚子時還是當天', 23],
+    [1984, 2, 2, 2026, 43, '甲子年初一'], [1984, 6, 15, 2026, 43, '年中，不受影響'], [1983, 12, 31, 2026, 44, '年底，不受影響'],
+    [1948, 6, 15, 1991, 44, '天紀第08集：37 年次，80 年 44 歲'], [1961, 6, 15, 1994, 34, '天紀第10集：50 年次，83 年 34 歲'], [1957, 6, 15, 1994, 38, '天紀第13集：46 年次，83 年 38 歲']
+  ]) { const c = at(y, m, d, T, h); chk(`虛歲 ${y}-${m}-${d} 在 ${T} 年（${why}）`, c.age === want, `得 ${c.age}，應 ${want}`); }
+  // 示範盤：2026 年 44 歲，已進財帛宮 44–53，不再是子女宮 34–43 的最後一年
+  const demo = at(1984, 1, 1, 2026, 0), dy = demo.palaces[demo.currentDayunIdx];
+  chk('示範盤 2026 年的大限', dy.name === '財帛' && dy.dayun === '44-53', `${dy.name} ${dy.dayun}`);
+}
+
 // 決定性：同輸入必得同輸出
 {
   const mk = () => JSON.stringify(E.buildChart(
@@ -244,6 +283,13 @@ if (caseFiles.length === 0) {
       !!c && c.palaces.some(p => p.isLiuNian), '沒有任何宮位被標為流年');
   chk('省略 targetYear 仍排出十二宮', !!c && c.palaces.length === 12,
       c ? String(c.palaces.length) : '—');
+  // 預設流年照農曆年：國曆元旦到除夕還算前一年，正月初一才換（2027 年初一是 2/6，2028 年是 1/26）
+  const RealDate = Date;
+  for (const [t, want] of [['2026-12-31T23:59', 2026], ['2027-01-01T00:00', 2026], ['2027-02-05T23:59', 2026], ['2027-02-06T00:00', 2027], ['2028-01-25T23:59', 2027], ['2028-01-26T00:00', 2028]]) {
+    global.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(t); } };
+    try { c = E.buildChart({ year: 1984, month: 6, day: 15, hour: 10, minute: 0, gender: 'M' }, { Solar }); } finally { global.Date = RealDate; }
+    chk(`${t} 的預設流年`, c.inputs.targetYear === want && c.age === want - 1983, `得 ${c.inputs.targetYear}，應 ${want}`);
+  }
 })();
 
 // ── 結果 ────────────────────────────────────────────────────

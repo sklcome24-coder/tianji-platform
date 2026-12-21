@@ -16,6 +16,7 @@
  *   --gender  M 或 F（必填，決定大限順逆）
  *   --year    流年，預設今年
  *   --json    輸出 JSON 而非表格
+ *   --v3      用天紀 v3 的晚子時、閏月、虛歲
  */
 const path = require('path');
 const HERE = __dirname;
@@ -29,7 +30,7 @@ function parseArgs(argv) {
     const k = argv[i];
     if (!k.startsWith('--')) continue;
     const name = k.slice(2);
-    if (name === 'json') { a.json = true; continue; }
+    if (name === 'json' || name === 'v3') { a[name] = true; continue; }
     a[name] = argv[++i];
   }
   return a;
@@ -56,8 +57,8 @@ if (gender !== 'M' && gender !== 'F') die('--gender 只接受 M 或 F，收到�
 const inputs = {
   year: +dm[1], month: +dm[2], day: +dm[3],
   hour: +tm[1], minute: +tm[2],
-  gender,
-  targetYear: a.year ? parseInt(a.year, 10) : new Date().getFullYear(),
+  gender, v3: a.v3,
+  targetYear: a.year ? parseInt(a.year, 10) : Solar.fromDate(new Date()).getLunar().getYear(),
 };
 
 let chart;

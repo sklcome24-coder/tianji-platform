@@ -7,6 +7,11 @@
   var LOCAL = 'http://127.0.0.1:8765';
   var _fetch = window.fetch.bind(window);
   var base = LOCAL;
+  /* 本機測試：localStorage.tianji_api＝http://127.0.0.1:<埠> 時改打那個埠（v3 測試伺服器在 8766）。
+     只認本機位址，通行密語不會因此送到別台。 */
+  var testApi = null;
+  try { testApi = (localStorage.getItem('tianji_api') || '').match(/^http:\/\/127\.0\.0\.1:\d+$/); } catch (e) {}
+  if (testApi) base = testApi[0];
   /* HTTPS 頁面打 http://127.0.0.1 會被瀏覽器當混合內容擋掉：白等 1.5 秒、
      主控台留錯誤，本機捷徑一次也不會成立。GitHub Pages 就是 https。
      這一條紫微上架版早就有，雲端版一直沒有——2026-09-10 健檢比對三份產物時照出來。 */
@@ -16,7 +21,7 @@
       .then(function(j){ if(j && j.api) base = j.api; done(); })
       .catch(function(){ done(); });
   }
-  var ready = new Promise(function(done){
+  var ready = testApi ? Promise.resolve() : new Promise(function(done){
     if (location.protocol === 'https:') { fromConfig(done); return; }
     var ac = ('AbortController' in window) ? new AbortController() : null;
     var t = setTimeout(function(){ if(ac) ac.abort(); }, 1500);
@@ -35,6 +40,14 @@
      後端 /gemini 驗的是密語，ziwei 的語音朗讀打 Google 用的才是金鑰；
      兩者原本擠在 localStorage['gemini_api_key'] 同一格，填哪個都會弄壞另一邊。 */
   var TOKEN_KEY = 'ni_access_token';
+  /* 【天紀 v3 試用】開關：網址加 ?v3=on 打開、?v3=off 關掉，記在這台裝置，預設關閉。
+     打開了還要後端認得主密語才算數（/tianji_v3 只收主密語）：別人就算打開，推演、排盤、畫面一律照舊版。 */
+  var V3_KEY = 'tianji_engine', v3Want = false;
+  try {
+    var v3 = location.search.match(/[?&]v3=(on|off)\b/);
+    if (v3) { localStorage.setItem(V3_KEY, v3[1] === 'on' ? 'v3' : 'old'); history.replaceState(null, '', location.pathname + location.hash); }
+    v3Want = localStorage.getItem(V3_KEY) === 'v3';
+  } catch (e) {}
   try {
     /* 一次性設定連結 …#k=<密語>：存好就把片段從網址抹掉，不留在瀏覽紀錄裡。
        片段不會送到伺服器，也不會進 repo，手機端不必手打 24 個字。 */
@@ -66,6 +79,11 @@
     try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; }
   };
   window.__NI_BACKEND_READY__ = ready.then(function(){ return base; });
+  /* 開關沒打開＝null，連問都不問；打開＝問後端「是不是本人」：'ok' 或沒打開的原因，8 秒沒回就當連不上。 */
+  window.__V3__ = v3Want ? Promise.race([
+    window.fetch(LOCAL + '/tianji_v3?key=' + encodeURIComponent(window.__NI_TOKEN__())).then(function (r) { return r.ok ? 'ok' : r.status === 403 ? '密語不對' : '連不上'; }),
+    new Promise(function (r) { setTimeout(function () { r('連不上'); }, 8000); })
+  ]).catch(function () { return '連不上'; }) : null;
 })();
 </script>
     <meta charset="UTF-8">
@@ -81,6 +99,7 @@
     <script src="assets/saved_resource.js"></script><!-- Tailwind 瀏覽器版，本地 -->
     
     <script src="assets/ziwei-insights.js"></script><!-- 六親應期、關鍵貴人、夫妻定盤（技能包產生，勿手改） -->
+    <script src="assets/ziwei-patterns.js"></script><!-- v3：格局、四化引動、沖破的程式判定，每條附條號 -->
     <script src="assets/react.js"></script>
     <script src="assets/react-dom.js"></script>
     <script src="assets/icons.js"></script><!-- Babel 已於建置期用掉，執行期不需要 -->
@@ -88,6 +107,9 @@
     
 
     <style>
+        /* v3 開著時，彈出視窗貼在畫面上，不是貼在整頁上：v3 的回答很長，貼整頁的視窗會開在看不到的地方 */
+        .v3 > .absolute.inset-0 { position: fixed; overflow-y: auto; }
+        .v3 > .absolute.inset-0 > * { margin: auto; }
         body { font-family: 'Noto Serif TC', serif; background-color: #f5f5f4; }
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
@@ -539,6 +561,32 @@ const fetchWithRetry = async (url, options, maxRetries = 2) => {
   }
 };
 
+// v3 一題約要 50 秒、偶爾更久，而隧道等不到回應會切線（2026-12-21 實測 125 秒，HTTP 524）：送出後先拿工作編號，每 3 秒問一次結果，總共最多等 180 秒。
+// 問結果時斷線不算失敗，下一次再問就好；整題重送才會多花一次錢。
+// 先問、再看時間：手機切走好幾分鐘再回來，後端早就做好的答案照樣拿得到。
+const askV3 = async body => {
+  const url = "http://127.0.0.1:8765/tianji_v3",
+    wait = ms => new Promise(r => setTimeout(r, ms)),
+    t0 = performance.now();
+  const sent = await fetchWithRetry(`${url}?key=${encodeURIComponent(window.__NI_TOKEN__())}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(body)
+  });
+  const {
+    id
+  } = await sent.json();
+  while (true) {
+    await wait(3000);
+    const d = await Promise.race([fetch(`${url}?id=${id}`).then(r => r.json()), wait(10000)]).catch(() => null); // 10 秒沒回就當這次沒問到
+    if (d && d.done) return d;
+    if (d && d.error) throw new Error(d.error);
+    if (performance.now() - t0 > 180000) throw new Error("新版判讀超過 180 秒沒有結果，這一題先停。請確認網路後再問一次。");
+  }
+};
+
 // 梅花易數「時刻起卦」：分起上卦、秒起下卦、時分秒之和取動爻。
 //
 // 2026-08-26 改：原本是「年月日時起卦」，一個時辰一個卦——同一時辰內不論誰問、
@@ -554,6 +602,8 @@ const fetchWithRetry = async (url, options, maxRetries = 2) => {
 // 仍是決定性起卦（非亂數）：起卦時刻記在 timestamp / method 字串裡，
 // 任何人依此複算必得同一卦。與 skill 引擎 meihua-engine.js 的 castByClock 同一條算式。
 // questionText 仍收下供記錄，不參與起卦。
+// 天紀 v3 的開關：後端認得主密語才會變 true（見檔頭 __V3__），其餘一律 false＝線上原本的規則。推演、排盤、卦圖、版面都只看這一個值。
+let V3 = false;
 const calculateHexagram = (forceId = null, questionText = "") => {
   const now = new Date();
   let fullGanZhi = "";
@@ -561,7 +611,7 @@ const calculateHexagram = (forceId = null, questionText = "") => {
   if (window.Solar && window.Lunar) {
     try {
       let solarNow = window.Solar.fromDate(now);
-      if (now.getHours() >= 23) solarNow = solarNow.next(1); // 晚子時屬次日（師承法）
+      if (now.getHours() >= 23 && !V3) solarNow = solarNow.next(1); // 晚子時屬次日（師承法）；v3 仍算當天，過 12 點才換日（天紀第04集）
       const lunarNow = solarNow.getLunar();
       fullGanZhi = `${lunarNow.getYearInGanZhi()}年 ${lunarNow.getMonthInGanZhi()}月 ${lunarNow.getDayInGanZhi()}日 ${lunarNow.getTimeInGanZhi()}時`;
       // 秒也顯示出來：時刻起卦以分秒定卦，沒有秒就無從複驗。
@@ -695,7 +745,30 @@ function ZiweiYiDivine() {
   /* 六十四卦圖已隨 app 固化於 assets/hexagrams/，不必再逐張上傳。
      解析順序：使用者上傳（IndexedDB）優先，沒有才用內建圖——保留覆蓋能力，
      讓你日後換自己的圖版時不必改程式。 */
-  const hexImageSrc = id => localImages[id] || (id >= 1 && id <= 64 ? `assets/hexagrams/${id}.jpg` : null);
+  const [v3Ready, setV3Ready] = useState(!window.__V3__); // 開關打開時，等後端認過人才排第一次盤，免得先用舊規則排一次又換
+  useEffect(() => {
+    window.__V3__ && window.__V3__.then(r => {
+      V3 = r === 'ok' && !!window.ZiweiPatterns;
+      setV3Ready(r);
+    });
+  }, []);
+  const hexImageSrc = id => localImages[id] || (id >= 1 && id <= 64 ? `assets/hexagrams${V3 ? '-v3' : ''}/${id}.jpg` : null);
+  const hexPic = (msg, title) => {
+    const m = msg.ask !== undefined && /^[本互變]卦　(.+?)：/.exec(title),
+      id = m ? HEXAGRAM_NAMES.indexOf(m[1]) : 0;
+    return id > 0 && /*#__PURE__*/React.createElement("img", {
+      src: hexImageSrc(id),
+      alt: `${m[1]}卦圖`,
+      style: {
+        display: "block",
+        width: "100%",
+        maxWidth: 340,
+        aspectRatio: "640 / 904",
+        margin: "8px 0",
+        borderRadius: 6
+      }
+    });
+  };
   const [activeHexagramInfo, setActiveHexagramInfo] = useState(null);
   const [uploadTargetId, setUploadTargetId] = useState(null);
   const [importStatus, setImportStatus] = useState(null);
@@ -769,6 +842,13 @@ function ZiweiYiDivine() {
   const [tempApiKey, setTempApiKey] = useState("");
   const audioRef = useRef(null);
   const chatEndRef = useRef(null);
+  /* v3 的回答長，答完直接停在這次的白話總結，要看細節再往上滑；舊版的回答沒有 ask 這一欄，不受影響 */
+  useEffect(() => {
+    if (isLoading || !chatEndRef.current || chatHistory[chatHistory.length - 1]?.ask === undefined) return;
+    [...chatEndRef.current.querySelectorAll('strong')].filter(e => e.textContent === '白話總結').pop()?.scrollIntoView({
+      block: 'start'
+    });
+  }, [isLoading]);
   const fileInputRef = useRef(null);
   const singleFileInputRef = useRef(null);
 
@@ -830,7 +910,12 @@ function ZiweiYiDivine() {
   };
   const saveSettings = () => {
     {
-      const _k = tempApiKey.trim();
+      const _k = tempApiKey.trim(),
+        v3 = /^v3\s*[=＝]?\s*(on|off)$/i.exec(_k);
+      if (v3) {
+        location.search = 'v3=' + v3[1].toLowerCase();
+        return;
+      } // 從主畫面圖示開的，儲存空間和瀏覽器分開，點不到設定連結，就在這一欄輸入 v3=on
       /* 依內容分流，理由同 jingfang：金鑰給語音、密語給後端 */
       if (/^AIza/.test(_k) || /^AQ\./.test(_k)) localStorage.setItem("gemini_api_key", _k);else localStorage.setItem("ni_access_token", _k);
     }
@@ -925,12 +1010,12 @@ function ZiweiYiDivine() {
       const minute = parseInt(mStr || 0);
       const Solar = window.Solar;
       let solar = Solar.fromYmdHms(safeYear, inputs.month, inputs.day, hour, minute, 0);
-      if (hour >= 23) solar = solar.next(1); // 晚子時換日：過了夜間十一點即算次日（師承法）
+      if (hour >= 23 && !V3) solar = solar.next(1); // 晚子時換日：過了夜間十一點即算次日（師承法）；v3：日子仍算當天、時辰為子，過 12 點才換日（天紀第04集），同 engine/ziwei-engine.js
       const lunar = solar.getLunar();
       const bazi = {
         yearGanZhi: lunar.getYearInGanZhiExact(),
         monthGanZhi: lunar.getMonthInGanZhiExact(),
-        dayGanZhi: lunar.getDayInGanZhiExact(),
+        dayGanZhi: V3 ? lunar.getDayInGanZhiExact2() : lunar.getDayInGanZhiExact(),
         timeGanZhi: lunar.getTimeInGanZhi(),
         lunarYearGan: lunar.getYearInGanZhi().charAt(0),
         lunarYearZhi: lunar.getYearInGanZhi().charAt(1),
@@ -939,11 +1024,11 @@ function ZiweiYiDivine() {
       };
       if (!returnOnly) setCalendarData(bazi);
 
-      // 閏月折算（紫微斗數全書法）：閏月上半月作本月、下半月作次月
+      // 閏月折算（紫微斗數全書法）：閏月上半月作本月、下半月作次月；v3：整月作下月論（天紀第04集）
       let lunarMonth = lunar.getMonth();
       const lunarDay = lunar.getDay();
       if (lunarMonth < 0) {
-        lunarMonth = -lunarMonth + (lunarDay > 15 ? 1 : 0);
+        lunarMonth = -lunarMonth + (V3 || lunarDay > 15 ? 1 : 0);
         if (lunarMonth > 12) lunarMonth = 1;
       }
       const timeZhiIdx = getZhiIndexFromHour(hour);
@@ -976,7 +1061,9 @@ function ZiweiYiDivine() {
       const mingGanIdx = TIAN_GAN.indexOf(mingPalace.gan);
       const bureauVal = getBureau(mingGanIdx, mingPos);
       const bureauInfo = FIVE_ELEMENTS[bureauVal];
-      const age = safeTargetYear - safeYear + 1;
+      // v3：虛歲照農曆年算，與年干支同以正月初一為界，元旦到除夕出生的人農曆還在前一年。大限、小限、應期的公元年都從這個生年起算
+      const bornYear = V3 ? lunar.getYear() : safeYear;
+      const age = safeTargetYear - bornYear + 1;
       const isYangYear = yearGanIdx % 2 === 0;
       const isMale = inputs.gender === 'M';
       const isClockwise = isYangYear === isMale;
@@ -1279,7 +1366,10 @@ function ZiweiYiDivine() {
         mingPos,
         userInfo: {
           g: inputs.gender,
-          age: age
+          age: age,
+          ...(V3 && {
+            birthYear: bornYear
+          })
         },
         currentDayunIdx,
         prevDayunIdx,
@@ -1295,7 +1385,7 @@ function ZiweiYiDivine() {
           try {
             return window.ZiweiInsights ? window.ZiweiInsights.analyze({
               palaces,
-              birthYear: safeYear,
+              birthYear: bornYear,
               gender: inputs.gender,
               timeZhiIdx,
               nowYear: new Date().getFullYear()
@@ -1324,12 +1414,12 @@ function ZiweiYiDivine() {
 
   // 流年預設照農曆年：國曆元旦到除夕之間，農曆還在前一年（流年干支與虛歲都以正月初一為界）
   useEffect(() => {
-    if (isLunarLibLoaded) {
+    if (isLunarLibLoaded && v3Ready) {
       const y = window.Solar.fromDate(new Date()).getLunar().getYear();
       setTargetYear(y.toString());
       calculateChart(y);
     }
-  }, [isLunarLibLoaded]);
+  }, [isLunarLibLoaded, v3Ready]);
   const adjustYear = delta => {
     const next = (parseInt(targetYear) || 2026) + delta;
     setTargetYear(next.toString());
@@ -1503,8 +1593,15 @@ function ZiweiYiDivine() {
     try {
       let divRes = parentMsg.divination || calculateHexagram();
       // 互動回饋屬於追問，isFollowUp 傳入 true，並且強制阻斷急災提示 (includeDisaster = false)
-      const prompt = generatePrompt(combinedContext, divRes, chart, true, !!hexImageSrc(divRes.id), null, false, parentMsg.inquiryTime, false);
-      const response = await fetchWithRetry(`http://127.0.0.1:8765/gemini?key=${encodeURIComponent(window.__NI_TOKEN__())}`, {
+      const v3 = V3 ? {
+        question: answer,
+        verify: `使用者已回覆${dingRule}`,
+        yz: yzHex,
+        prev: v3Prev(parentMsgIndex),
+        fallback_palace: parentMsg.palace
+      } : null;
+      const prompt = generatePrompt(combinedContext, divRes, chart, true, !!hexImageSrc(divRes.id), null, false, parentMsg.inquiryTime, false, v3);
+      const data = v3 ? await askV3(prompt) : await (await fetchWithRetry(`http://127.0.0.1:8765/gemini?key=${encodeURIComponent(window.__NI_TOKEN__())}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -1516,8 +1613,7 @@ function ZiweiYiDivine() {
             }]
           }]
         })
-      });
-      const data = await response.json();
+      })).json();
       const aiText = partsText(data) || "天機未顯。";
       setChatHistory(prev => [...prev, {
         type: 'bot',
@@ -1527,7 +1623,9 @@ function ZiweiYiDivine() {
         ganZhi: chart.liunian.name,
         isFollowUp: true,
         askYear: yearStill,
-        needsInteraction: yearStill || needsAnswer(aiText)
+        needsInteraction: yearStill || !!(v3Ask(data) ?? needsAnswer(aiText)),
+        ask: v3Ask(data),
+        palace: parentMsg.palace
       }]);
     } catch (e) {
       setChatHistory(prev => [...prev, {
@@ -1539,8 +1637,18 @@ function ZiweiYiDivine() {
     }
   };
 
+  /* 第 i 則系統回答與它前面那句提問，給 v3 當上一輪摘要 */
+  const v3Ask = data => data.tianji_v3 ? data.tianji_v3.result.ask : undefined; // 要使用者回答的那一句；舊版沒有這個欄位
+  const v3Prev = i => {
+    const m = chatHistory[i];
+    return m && m.divination ? {
+      question: (chatHistory[i - 1] || {}).text || "",
+      answer: m.text
+    } : null;
+  };
+
   // 【核心修正】加入 includeDisaster 參數，嚴格控制何時輸出急災提示
-  const generatePrompt = (userQ, result, activeChart, isFollowUp = false, hasLocalImage = false, topicPalaceData = null, isAgentMode = false, inquiryTimeInfo = null, includeDisaster = true) => {
+  const generatePrompt = (userQ, result, activeChart, isFollowUp = false, hasLocalImage = false, topicPalaceData = null, isAgentMode = false, inquiryTimeInfo = null, includeDisaster = true, v3 = null) => {
     if (!activeChart) return "";
     const hasAlerts = activeChart.alertFlags && activeChart.alertFlags.length > 0;
     // 只有「命盤有警告」且「允許顯示」且「不是追問」的時候，才准許將警告帶入 Prompt
@@ -1567,8 +1675,8 @@ function ZiweiYiDivine() {
       // 原本只給「14-23歲」，公元年交給模型自己加減——它算成
       // 「約2009年至2018年之間」（1984 年生的話應是 1997–2006，差十一年）。
       // 與應期同一類錯：凡日期加減，一律程式算，不交給模型。
-      // 本系統用虛歲（介面標「虛歲」），故虛歲 N ↔ 公元 birthYear + N − 1。
-      const _by = parseInt(birthYear, 10);
+      // 本系統用虛歲（介面標「虛歲」），故虛歲 N ↔ 公元 birthYear + N − 1（v3 用農曆生年）。
+      const _by = V3 ? activeChart.userInfo.birthYear : parseInt(birthYear, 10);
       const _rng = String(prevDayun.dayun).match(/(\d+)\s*-\s*(\d+)/);
       const _yrs = Number.isFinite(_by) && _rng ? `（虛歲，對應公元 **${_by + +_rng[1] - 1} 年 ～ ${_by + +_rng[2] - 1} 年**）` : "";
       prevDayunContext = `- **上一個大限 (${prevDayun.dayun}歲) 驗證區**${_yrs}：\n  - 位於【${prevDayun.name}】，星曜：${prevStars}。\n  - 若用戶對 ${verificationType} 無感，請立刻轉問此大限期間是否發生過重大轉折（如搬家、換工作、分手）。\n  - **問使用者時請直接講公元年**（上面已算好），不要自己換算歲數。`;
@@ -1742,6 +1850,50 @@ ${tianJiText}
     const coreSystemLogic = `{{PROMPT:zw_coreSystemLogic_1}}${showDisaster ? `{{PROMPT:zw_coreSystemLogic_2}}` : `{{PROMPT:zw_coreSystemLogic_3}}`}
 
 ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreSystemLogic_5}}`;
+
+    /* 【天紀 v3】2026-12-21：上面這些程式算好的資料，改成結構化 JSON 送 /tianji_v3；規則與卦圖口訣在後端的固定前綴裡，這裡不重送。 */
+    if (v3) {
+      const c = {
+        palaces: activeChart.palaces,
+        birthYear: activeChart.userInfo.birthYear,
+        gender,
+        yearGan: activeChart.yearGan,
+        year: activeChart.liunian.year
+      };
+      const a = window.ZiweiPatterns.analyze(c),
+        ins = activeChart.insights;
+      const today = window.Solar.fromDate(now).getLunar(),
+        ly = today.getYear(),
+        lm = Math.abs(today.getMonth()),
+        cy = activeChart.liunian.year;
+      const past = m => cy < ly || cy === ly && m < lm; // 農曆月份已經過了：不當成未來的提醒
+      return {
+        question: userQ,
+        ...v3,
+        chart: window.ZiweiPatterns.chartJson(c, a),
+        fuzzy: a.待預篩,
+        insights: ins && {
+          ...ins.六親,
+          夫妻: {
+            ...ins.夫妻,
+            定盤: undefined
+          }
+        },
+        insight_text: insightContext,
+        gua: result.movingLine ? {
+          ben: result.ben.name,
+          hu: result.hu.name,
+          zhi: result.zhi.name,
+          moving: result.movingLine,
+          tiYong: result.tiYong,
+          now: window.Solar.fromDate(now).toYmd()
+        } : null,
+        alerts: disasterContext.replace(/\*\*(\d+)月\*\*/g, (t, m) => `農曆${m}月${past(+m) ? '（已過）' : '（還沒過）'}`),
+        divination: divContext,
+        person: `${baziText}\n五行局：${activeChart.bureauInfo.name}；虛歲 ${activeChart.userInfo.age}\n${genderRoleProtocol}`,
+        time: `- 問卦當下：${_inq}（公元 ${_nowY} 年，農曆 ${lm} 月 ${today.getDay()} 日）\n- 檢視的流年：${activeChart.liunian.year} 年（${activeChart.liunian.name}）\n- 驗證年份：${verificationYear} 年（${verificationType}）`
+      };
+    }
     return `${timeAnchor}\n----------------\n${coreSystemLogic}\n----------------\n${baziText}\n${底圖}\n${全宮}\n${scanContext}\n${insightContext}\n${siHuaContext}\n${chartContext}\n${topicContext}\n${prevDayunContext}\n${divContext}\n${taskInstruction}\n${disasterContext}\n${verificationProtocol}\n${genderRoleProtocol}\n【用戶問題】：${userQ}`;
   };
 
@@ -1901,14 +2053,23 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     // 這一則有沒有試問喪偶那一年（離婚 2026-12-08 起不問年份）：由程式決定、不解析模型的字；有就在回覆框開年份格（與 generatePrompt 的條件一致）
     const askYear = marital === 'widowed' && !/^\d{4}$/.test(maritalYear) && !isFollowUpAction && !!activeChart.insights;
     try {
+      /* v3：宮位交給後端預篩，這裡的關鍵字結果只當備案；舊表把「母、媽」歸兄弟宮，查無出處，改父母宮。 */
+      const lastBot = chatHistory.length - 1,
+        fb = topicPalaceData && topicPalaceData.name;
+      const replied = isFollowUpAction && chatHistory.slice(chatHistory.map(m => m.type === 'user' && !m.isFollowUp).lastIndexOf(true)).some(m => m.type === 'user' && m.text.startsWith('(回覆系統提問)')); // 這一題有沒有真的答過定盤
+      const v3 = V3 ? {
+        verify: replied ? "使用者已回覆" : "尚未驗證",
+        prev: isFollowUpAction ? v3Prev(lastBot) : null,
+        fallback_palace: isFollowUpAction ? (chatHistory[lastBot] || {}).palace : fb === '兄弟' && /[母媽]/.test(text) && !/[兄弟姐妹]/.test(text) ? '父母' : fb
+      } : null;
       // 將 isFollowUpAction 與 includeDisaster 帶入 prompt 產生器
-      const prompt = generatePrompt(text, divRes, activeChart, isFollowUpAction, hasLocal, topicPalaceData, isAgentMode, inquiryTimeData, includeDisaster);
+      const prompt = generatePrompt(text, divRes, activeChart, isFollowUpAction, hasLocal, topicPalaceData, isAgentMode, inquiryTimeData, includeDisaster, v3);
 
       // 發送前確認，如果這次真有包含警告，就把目前的盤簽名存起來
       if (includeDisaster && activeChart.alertFlags && activeChart.alertFlags.length > 0 && !isFollowUpAction) {
         lastWarnedSignature.current = currentSignature;
       }
-      const response = await fetchWithRetry(`http://127.0.0.1:8765/gemini?key=${encodeURIComponent(window.__NI_TOKEN__())}`, {
+      const data = v3 ? await askV3(prompt) : await (await fetchWithRetry(`http://127.0.0.1:8765/gemini?key=${encodeURIComponent(window.__NI_TOKEN__())}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -1920,9 +2081,13 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
             }]
           }]
         })
-      });
-      const data = await response.json();
+      })).json();
       const aiText = partsText(data) || "天機未顯。";
+
+      // v3：框起來的宮位以後端預篩為準，與回答一致
+      const palace = data.tianji_v3 ? data.tianji_v3.prescreen.主要宮位 : undefined,
+        pz = palace && activeChart.palaces.find(p => p.name === palace);
+      if (pz) setHighlightedIndices(getRelatedPalaces(pz.id));
 
       // 補充彈窗中的 tianJiDesc 描述
       let tianJiDesc = "詳細圖解請見天紀原著";
@@ -1941,9 +2106,11 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
         ganZhi: activeChart.liunian.name,
         isFollowUp: isFollowUpAction,
         inquiryTime: inquiryTimeData,
-        needsInteraction: yzAsk || askYear || needsAnswer(aiText),
+        needsInteraction: yzAsk || askYear || !!(v3Ask(data) ?? needsAnswer(aiText)),
+        ask: v3Ask(data),
         yzMode: yzAsk,
-        askYear
+        askYear,
+        palace
       }]); /* 2026-09-10 第二次修：只要有問號就開框，不限句尾—— 模型會把問句寫在段落中間、用句號收尾又不寫「請問」，句尾判定不成立就整個框沒生成。 */ /* 2026-09-10：原本只認「請問」「驗證」二詞，模型寫成「您是家中長子嗎？」就不開框， 而陽宅必須先問誰住、住哪個方位才能成卦——問了無處可答＝把人卡死在半路。 */
     } catch (e) {
       setChatHistory(prev => [...prev, {
@@ -2081,7 +2248,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     c: 4
   }];
   return /*#__PURE__*/React.createElement("div", {
-    className: "min-h-screen bg-stone-100 font-serif text-stone-900 flex flex-col relative"
+    className: `min-h-screen bg-stone-100 font-serif text-stone-900 flex flex-col relative${V3 ? " v3" : ""}`
   }, /*#__PURE__*/React.createElement("audio", {
     ref: audioRef,
     onEnded: () => setAudioState(p => ({
@@ -2155,7 +2322,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
   }, "\u6B64\u5366\u5716\u8C61\u672A\u8F09\u5165"), /*#__PURE__*/React.createElement("p", {
     className: "text-sm mt-2"
   }, "\u8ACB\u81F3\u5716\u5EAB\u7BA1\u7406\u54E1\u88DC\u6A94 (\u7B2C ", activeHexagramInfo.id, " \u5366)")), /*#__PURE__*/React.createElement("div", {
-    className: "absolute bottom-4 left-4 bg-black/70 text-yellow-400 px-3 py-1 rounded text-sm font-bold border border-yellow-600 flex flex-col items-start"
+    className: `absolute bottom-4 left-4 bg-black/70 text-yellow-400 px-3 py-1 rounded text-sm font-bold border border-yellow-600 ${V3 ? "hidden md:flex" : "flex"} flex-col items-start`
   }, /*#__PURE__*/React.createElement("span", {
     className: "flex items-center gap-1"
   }, /*#__PURE__*/React.createElement(Hexagon, {
@@ -2431,7 +2598,19 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     className: "animate-spin"
   }) : /*#__PURE__*/React.createElement(Save, {
     size: 14
-  }), " \u5B58\u6A94"))), saveStatus && /*#__PURE__*/React.createElement("div", {
+  }), " \u5B58\u6A94"))), window.__V3__ && v3Ready && /*#__PURE__*/React.createElement("div", {
+    id: "trial",
+    className: "flex justify-center gap-3 bg-gray-900 text-white text-xs py-1 shrink-0"
+  }, /*#__PURE__*/React.createElement("span", null, V3 ? "v3 試用中" : `v3 沒打開（${v3Ready}），目前是舊版`), !V3 && /*#__PURE__*/React.createElement("button", {
+    onClick: () => location.reload(),
+    className: "underline text-yellow-200"
+  }, "\u518D\u8A66\u4E00\u6B21"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => {
+      localStorage.setItem("tianji_engine", "old");
+      location.reload();
+    },
+    className: "underline text-yellow-200"
+  }, "\u95DC\u6389")), saveStatus && /*#__PURE__*/React.createElement("div", {
     className: "fixed inset-x-0 top-14 z-50 flex justify-center pointer-events-none"
   }, /*#__PURE__*/React.createElement("div", {
     className: `mx-3 px-4 py-2 rounded-2xl shadow-lg text-sm font-bold text-white text-center ${/失敗|請先/.test(saveStatus) ? 'bg-red-600' : 'bg-green-700'}`
@@ -2819,9 +2998,9 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     size: 12
   }))), /*#__PURE__*/React.createElement("div", {
     className: "whitespace-pre-wrap"
-  }, String(msg.text).replace(/^#{1,6}\s+(.+)$/gm, "**$1**").split(/\*\*(.+?)\*\*/g).map((t, i) => i % 2 ? React.createElement("strong", {
+  }, String(msg.text).replace(/^#{1,6}\s+(.+)$/gm, "**$1**").split(/\*\*(.+?)\*\*/g).map((t, i) => i % 2 ? /*#__PURE__*/React.createElement(React.Fragment, {
     key: i
-  }, t) : t)), msg.divination && /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("strong", null, t), hexPic(msg, t)) : t)), msg.divination && /*#__PURE__*/React.createElement("div", {
     className: "mt-2 flex gap-2"
   }, /*#__PURE__*/React.createElement("button", {
     onClick: () => setIsImageModalOpen(true),
@@ -2834,7 +3013,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     className: "text-xs font-bold text-green-800 mb-1 flex items-center gap-1"
   }, /*#__PURE__*/React.createElement(CheckSquare, {
     size: 12
-  }), " ", msg.yzMode || isYzAsk(msg.text) ? "請回答上面的提問：" : "請回饋事實，以利定盤："), /*#__PURE__*/React.createElement("div", {
+  }), " ", msg.yzMode || isYzAsk(msg.ask ?? msg.text) ? "請回答上面的提問：" : "請回饋事實，以利定盤："), /*#__PURE__*/React.createElement("div", {
     className: "flex flex-wrap gap-2"
   }, msg.askYear && marital === 'widowed' && /*#__PURE__*/React.createElement("label", {
     className: "w-full flex items-center gap-2 text-xs text-green-900"
@@ -2847,7 +3026,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     onChange: e => /^\d{0,4}$/.test(e.target.value) && setMaritalYear(e.target.value),
     onKeyDown: e => e.key === 'Enter' && handleInteractiveSubmit(interactiveInput, idx),
     className: "w-20 border border-green-300 rounded px-2 py-1 bg-white focus:outline-none focus:border-green-500"
-  }), "\u586B\u4E86\uFF0C\u7CFB\u7D71\u6703\u62FF\u9019\u4E00\u5E74\u5C0D\u76E4"), !(msg.yzMode || isYzAsk(msg.text)) && /*#__PURE__*/React.createElement("div", {
+  }), "\u586B\u4E86\uFF0C\u7CFB\u7D71\u6703\u62FF\u9019\u4E00\u5E74\u5C0D\u76E4"), !(msg.yzMode || isYzAsk(msg.ask ?? msg.text)) && /*#__PURE__*/React.createElement("div", {
     className: "flex gap-2 w-full"
   }, /*#__PURE__*/React.createElement("select", {
     value: yzDing,
@@ -2861,7 +3040,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
   }, "\u4E0A\u9762\u554F\u7684\u4E8B\u2026"), YZ_DING.map(x => /*#__PURE__*/React.createElement("option", {
     key: x,
     value: x
-  }, x))), /(婚姻|感情狀態|已婚|未婚)/.test(msg.text) && /*#__PURE__*/React.createElement("select", {
+  }, x))), /(婚姻|感情狀態|已婚|未婚)/.test(msg.ask ?? msg.text) && /*#__PURE__*/React.createElement("select", {
     value: marital,
     onChange: e => {
       setMarital(e.target.value);
@@ -2873,7 +3052,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
   }, "\u76EE\u524D\u5A5A\u59FB\u72C0\u6CC1\u2026"), [["single", "未婚"], ["married", "已婚"], ["divorced", "離婚"], ["widowed", "喪偶"]].map(([k, v]) => /*#__PURE__*/React.createElement("option", {
     key: k,
     value: k
-  }, v)))), (msg.yzMode || isYzAsk(msg.text)) && !dingDone && /*#__PURE__*/React.createElement("select", {
+  }, v)))), (msg.yzMode || isYzAsk(msg.ask ?? msg.text)) && !dingDone && /*#__PURE__*/React.createElement("select", {
     value: yzDing,
     onChange: e => {
       setYzDing(e.target.value);
@@ -2885,7 +3064,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
   }, "\u5148\u5B9A\u76E4\uFF1A\u4E0A\u9762\u554F\u7684\u90A3\u4E00\u5E74\u2026"), YZ_DING.map(x => /*#__PURE__*/React.createElement("option", {
     key: x,
     value: x
-  }, x))), (msg.yzMode || isYzAsk(msg.text)) && /*#__PURE__*/React.createElement("div", {
+  }, x))), (msg.yzMode || isYzAsk(msg.ask ?? msg.text)) && /*#__PURE__*/React.createElement("div", {
     className: "flex gap-2 w-full"
   }, /*#__PURE__*/React.createElement("select", {
     value: yzPerson,
@@ -2913,7 +3092,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     value: x
   }, x)))), /*#__PURE__*/React.createElement("input", {
     type: "text",
-    placeholder: msg.yzMode || isYzAsk(msg.text) ? "例如：長子，住正東那間..." : "例如：是，去年八月確實發生過...",
+    placeholder: msg.yzMode || isYzAsk(msg.ask ?? msg.text) ? "例如：長子，住正東那間..." : "例如：是，去年八月確實發生過...",
     className: "flex-1 text-xs border border-green-300 rounded px-2 py-1 focus:outline-none focus:border-green-500",
     value: interactiveInput,
     onChange: e => setInteractiveInput(e.target.value),
@@ -2922,10 +3101,12 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     onClick: () => handleInteractiveSubmit(interactiveInput, idx),
     className: "bg-green-600 text-white text-xs px-3 py-1 rounded hover:bg-green-700 transition-colors"
   }, "\u78BA\u8A8D")))))), isLoading && /*#__PURE__*/React.createElement("div", {
-    className: "flex justify-center"
+    className: "flex justify-center items-center gap-2"
   }, /*#__PURE__*/React.createElement(Loader2, {
     className: "animate-spin text-amber-800"
-  }))), /*#__PURE__*/React.createElement("div", {
+  }), V3 && /*#__PURE__*/React.createElement("span", {
+    className: "text-xs text-stone-500"
+  }, "\u65B0\u7248\u63A8\u6F14\u4E2D\uFF0C\u7D04\u9700\u4E00\u5206\u591A\u9418"))), /*#__PURE__*/React.createElement("div", {
     className: "bg-white border-t border-stone-200 p-2 shrink-0 space-y-2"
   }, chart ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "flex gap-2 overflow-x-auto no-scrollbar pb-1"

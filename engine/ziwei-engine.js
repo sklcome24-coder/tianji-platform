@@ -113,8 +113,9 @@
 
   /**
    * 排盤。
-   * @param inputs  {year, month, day, hour, minute, gender:'M'|'F', targetYear}
+   * @param inputs  {year, month, day, hour, minute, gender:'M'|'F', targetYear, v3}
    *                year/month/day 為**國曆**；hour 為 0–23。
+   *                v3：true 才用天紀 v3 的晚子時、閏月、虛歲（與 ziwei.html 的開關同一套），不給就是線上原本的規則。
    * @param deps    {Solar}  lunar-javascript 的 Solar
    * @returns 盤面資料。不含顏色、不含斷語。
    */
@@ -128,28 +129,31 @@
     // 未給流年就用今年。抽離自 ziwei.html 時，這道防護留在 UI 裡沒跟著搬，
     // 導致引擎被單獨呼叫（CLI／測試／未來的 Capafy 包）時 mod12(NaN) → palaces[NaN]
     // → TypeError。UI 那份原本寫死 fallback 2026，跨年會靜默算錯，這裡取當年。
-    const targetYear = parseInt(inputs.targetYear, 10) || new Date().getFullYear();
+    const targetYear = parseInt(inputs.targetYear, 10) || Solar.fromDate(new Date()).getLunar().getYear();   // 照農曆年：元旦到除夕還算前一年
 
     let solar = Solar.fromYmdHms(year, inputs.month, inputs.day, hour, minute, 0);
     // 晚子時換日：過了夜間十一點即算次日（師承之法）
-    if (hour >= 23) solar = solar.next(1);
+    // v3：日子仍算當天、時辰為子，過了 12 點才換日（天紀第04集）
+    const v3 = !!inputs.v3;
+    if (hour >= 23 && !v3) solar = solar.next(1);
     const lunar = solar.getLunar();
 
     const lunarYearGanZhi = lunar.getYearInGanZhi();
     const bazi = {
       yearGanZhi: lunar.getYearInGanZhiExact(),
       monthGanZhi: lunar.getMonthInGanZhiExact(),
-      dayGanZhi: lunar.getDayInGanZhiExact(),
+      dayGanZhi: v3 ? lunar.getDayInGanZhiExact2() : lunar.getDayInGanZhiExact(),   // v3：晚子時日柱取當天；時干由次日日干起子
       timeGanZhi: lunar.getTimeInGanZhi(),
       lunarYearGan: lunarYearGanZhi.charAt(0),
       lunarYearZhi: lunarYearGanZhi.charAt(1)
     };
 
     // 閏月折算（紫微斗數全書法）：閏月上半月作本月、下半月作次月
+    // v3：閏月生人作下月論，不分上下半月（天紀第04集）
     let lunarMonth = lunar.getMonth();
     const lunarDay = lunar.getDay();
     if (lunarMonth < 0) {
-      lunarMonth = -lunarMonth + (lunarDay > 15 ? 1 : 0);
+      lunarMonth = -lunarMonth + (v3 || lunarDay > 15 ? 1 : 0);
       if (lunarMonth > 12) lunarMonth = 1;
     }
 
@@ -184,7 +188,7 @@
     const bureauInfo = FIVE_ELEMENTS[bureauVal];
 
     // 大限：陽男陰女順行，陰男陽女逆行
-    const age = targetYear - year + 1;
+    const age = targetYear - (v3 ? lunar.getYear() : year) + 1;   // v3：虛歲照農曆年算，與年干支同以正月初一為界
     const isYangYear = (yearGanIdx % 2 === 0);
     const isMale = (inputs.gender === 'M');
     const isClockwise = (isYangYear === isMale);
@@ -245,7 +249,8 @@
       inputs: { year, month: inputs.month, day: inputs.day, hour, minute,
                 gender: inputs.gender, targetYear },
       bazi,
-      lunar: { month: lunarMonth, day: lunarDay, isLeap: lunar.getMonth() < 0 },
+      lunar: { month: lunarMonth, day: lunarDay, isLeap: lunar.getMonth() < 0,
+               ...(v3 && { year: lunar.getYear(), month: Math.abs(lunar.getMonth()) }) },   // v3：給真實的農曆年月，安星用折算後的 lunarMonth
       mingPos, shenPos,
       bureau: { value: bureauVal, name: bureauInfo.name, element: bureauInfo.element,
                 startAge: bureauInfo.startAge },
