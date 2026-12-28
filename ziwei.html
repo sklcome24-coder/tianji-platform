@@ -100,6 +100,8 @@
     
     <script src="assets/ziwei-insights.js"></script><!-- 六親應期、關鍵貴人、夫妻定盤（技能包產生，勿手改） -->
     <script src="assets/ziwei-patterns.js"></script><!-- v3：格局、四化引動、沖破的程式判定，每條附條號 -->
+    <script src="assets/ziwei-yujing.js"></script><!-- 年度預警：把流年、流月化忌寫成白話，畫面和 PDF 共用 -->
+    <script src="assets/ziwei-pdf.js"></script><!-- 命卦輸出 PDF，在使用者自己的裝置上做 -->
     <script src="assets/react.js"></script>
     <script src="assets/react-dom.js"></script>
     <script src="assets/icons.js"></script><!-- Babel 已於建置期用掉，執行期不需要 -->
@@ -802,6 +804,10 @@ function ZiweiYiDivine() {
   }[m] : "");
   const YZ_DING = ["對，那年確實發生", "不對，沒這回事", "不確定／記不清"];
   const [dingDone, setDingDone] = useState(false);
+  /* 【v3 不定盤】2026-12-28：定盤問答實測對不準，整段拿掉。
+     排完盤直接解盤，送出的狀態固定是「先不定盤」；上一個大限改由提示詞直接講那幾年的轉折，不出題。
+     後端照樣收「尚未驗證」「使用者已回覆」：舊頁面還會送。 */
+  const V3_VERIFY = '先不定盤\n他直接問事：這一次就完整回答，命盤上的應期與做法都講。不問定盤問題，不請他驗證哪一年，也不提出生時辰有沒有拿往事對過。';
   const YZ_PEOPLE = ["父（乾）", "母（坤）", "長男（震）", "長女（巽）", "次男（坎）", "次女（離）", "少男（艮）", "少女（兌）"];
   const YZ_DIRS = ["西北（乾）", "西南（坤）", "正東（震）", "東南（巽）", "正北（坎）", "正南（離）", "東北（艮）", "正西（兌）"];
   // 【只拿「以問號結尾的子句」來判，不看整段】2026-09-10 第四次修。
@@ -1200,21 +1206,6 @@ function ZiweiYiDivine() {
       }
       const huaJiStar = SI_HUA[targetYearGan]?.ji;
       const alertFlags = [];
-      if (huaJiStar) {
-        const huaJiPalace = palaces.find(p => p.stars.some(s => s.name === huaJiStar));
-        if (huaJiPalace) {
-          const criticalPalaces = ['父母', '夫妻', '子女', '疾厄', '命宮', '財帛']; // 2026-09-22 三宮→六宮
-          if (criticalPalaces.includes(huaJiPalace.name)) alertFlags.push({
-            type: 'danger',
-            msg: `流年化忌(${huaJiStar})入本命【${huaJiPalace.name}】——賦文於此主該宮所繫之人事宜審慎，今年於此一方面宜多留心、勿躁進。`
-          });
-          const oppositePalace = palaces[(huaJiPalace.id + 6) % 12];
-          if (criticalPalaces.includes(oppositePalace.name)) alertFlags.push({
-            type: 'critical',
-            msg: `流年化忌(${huaJiStar})在【${huaJiPalace.name}】沖本命【${oppositePalace.name}】——沖者力顯於對宮，該宮所繫之人事今年宜格外留心。`
-          });
-        }
-      }
       /* 月層警訊：依化忌之**力量**分級，不是每個月都報。
          2026-09-22 來福：「當以化忌力量強大為量，應在何人何事為荷，不該每個月份都注意……
          好像每月都要注意，等於沒注意。」——對。上一版十二個月報出十個，等於沒報。
@@ -1294,6 +1285,36 @@ function ZiweiYiDivine() {
         財帛: '本人（財）',
         交友: '朋友部屬'
       };
+      /* 年度：流年化忌入或沖那六宮。人、事、星事給「年度預警」寫白話；msg 照舊送提示詞 */
+      if (huaJiStar) {
+        const huaJiPalace = palaces.find(p => p.stars.some(s => s.name === huaJiStar));
+        if (huaJiPalace) {
+          const criticalPalaces = ['父母', '夫妻', '子女', '疾厄', '命宮', '財帛']; // 2026-09-22 三宮→六宮
+          const oppositePalace = palaces[(huaJiPalace.id + 6) % 12],
+            jm = JI_STAR_MATTER[huaJiStar] || {};
+          const base = {
+            星: huaJiStar,
+            宮: huaJiPalace.name,
+            對宮: oppositePalace.name,
+            星事: jm.事 || '',
+            星據: jm.據 || ''
+          };
+          if (criticalPalaces.includes(huaJiPalace.name)) alertFlags.push({
+            type: 'danger',
+            ...base,
+            沖: false,
+            主: huaJiPalace.name,
+            msg: `流年化忌(${huaJiStar})入本命【${huaJiPalace.name}】——賦文於此主該宮所繫之人事宜審慎，今年於此一方面宜多留心、勿躁進。`
+          });
+          if (criticalPalaces.includes(oppositePalace.name)) alertFlags.push({
+            type: 'critical',
+            ...base,
+            沖: true,
+            主: oppositePalace.name,
+            msg: `流年化忌(${huaJiStar})在【${huaJiPalace.name}】沖本命【${oppositePalace.name}】——沖者力顯於對宮，該宮所繫之人事今年宜格外留心。`
+          });
+        }
+      }
       const monthRaw = [];
       liuYue.forEach(ly => {
         const ji = ly.四化 && ly.四化.ji;
@@ -1331,6 +1352,7 @@ function ZiweiYiDivine() {
           宮: pal.name,
           對宮: opp.name,
           沖: 沖,
+          主: 主宮.name,
           星事: jm ? jm.事 : '',
           星據: jm ? jm.據 : '',
           人: PALACE_PERSON[主宮.name] || '家中該宮所繫之人',
@@ -1349,6 +1371,15 @@ function ZiweiYiDivine() {
       const 選 = (重.length >= 2 ? 重 : monthRaw.slice(0, 2)).slice(0, 4);
       選.forEach(m => alertFlags.push({
         type: 'month',
+        月: m.月,
+        星: m.星,
+        宮: m.宮,
+        對宮: m.對宮,
+        沖: m.沖,
+        主: m.主,
+        星事: m.星事,
+        星據: m.星據,
+        因: m.因,
         level: m.力 >= 3 ? '重' : '中',
         msg: `**${m.月}月**（${m.力 >= 3 ? '最要緊' : '次要'}）　流月化忌(${m.星})` + (m.沖 ? `在【${m.宮}】沖【${m.對宮}】` : `入【${m.宮}】`) + `　應在：**${m.人}**／${m.事}。` + (m.星事 ? `　**該注意何事**：${m.星事}（${m.星據}）。` : '') + (m.因.length ? `　何以為重：${m.因.join('；')}。` : '')
       }));
@@ -1371,6 +1402,7 @@ function ZiweiYiDivine() {
             birthYear: bornYear
           })
         },
+        born: `${safeYear} 年 ${inputs.month} 月 ${inputs.day} 日 ${inputs.time || '00:00'}`,
         currentDayunIdx,
         prevDayunIdx,
         liunian: {
@@ -1402,7 +1434,7 @@ function ZiweiYiDivine() {
         /* 2026-09-23 來福：排盤時不再自動貼流月清單，與 AI 敘述重複；資料照舊送提示詞。 */
         if (chatHistory.length === 0 && !overrideInputs) setChatHistory([{
           type: 'bot',
-          text: `您好，我是『小助理迷天紀』。本系統依循紫微斗數與梅花易數之古典邏輯為您推演。為求精準，點評前將會先與您核對命盤基本資訊與過往運勢。請直說您想問的事，或是輸入您的生辰。`
+          text: `您好，我是『小助理迷天紀』。本系統依循紫微斗數與梅花易數之古典邏輯為您推演。${V3 ? '排好盤就可以直接問。' : '為求精準，點評前將會先與您核對命盤基本資訊與過往運勢。'}請直說您想問的事，或是輸入您的生辰。`
         }]);
       }
       return calculatedChart;
@@ -1426,6 +1458,58 @@ function ZiweiYiDivine() {
     calculateChart(next);
   };
   const handlePalaceClick = idx => setHighlightedIndices(getRelatedPalaces(idx));
+  /* 命卦輸出 PDF（2026-12-23）：only 有給就只印那一題。每則回答記著是哪張盤（who）：換過生辰再輸出，前一位的問答不會混進來；舊紀錄沒有 who，照印。 */
+  const who = c => c.born + c.userInfo.g;
+  /* 陽宅：成卦要先知道誰睡哪一間。這一句由畫面直接問，不花一次推演 */
+  const HOUSE_RX = /陽宅|風水|座向|坐向|臥室|臥房|房間|主臥|床[位頭]|煞氣|睡.{0,8}(?:方位|哪|東|西|南|北)|(?:家裡|家中|屋裡|屋子).{0,6}(?:擺|佈置|布置)/; // 與後端 tianji_v3_books.py 的 HOUSE 同一條
+  const askYz = (q, div) => {
+    setChatHistory(h => [...h, {
+      type: 'user',
+      text: q,
+      year: chart.liunian.year,
+      ganZhi: chart.liunian.name
+    }, {
+      type: 'bot',
+      text: "陽宅要先知道**誰**睡在**哪個方位**的房間，才能成卦。請在下面選好再按確認。\n已婚的先生選「父」、太太選「母」；還沒結婚的，照家裡未婚子女的排行選。只選人、不選方位也可以，會把八個方位都比過，再說睡哪裡好。",
+      year: chart.liunian.year,
+      ganZhi: chart.liunian.name,
+      ask: "",
+      needsInteraction: true,
+      yzMode: true,
+      local: q,
+      div
+    }]);
+    setTimeout(() => chatEndRef.current && (chatEndRef.current.scrollTop = chatEndRef.current.scrollHeight), 60);
+  };
+  /* 年度預警（2026-12-28）：只用排盤算好的 alertFlags，不呼叫模型、不扣題；畫面和 PDF 是同一份文字 */
+  const yujingOf = c => {
+    if (!c || !window.ZiweiYujing) return null;
+    try {
+      const t = window.Solar.fromDate(new Date()).getLunar();
+      return window.ZiweiYujing.build(c, {
+        y: t.getYear(),
+        m: Math.abs(t.getMonth())
+      });
+    } catch (e) {
+      console.error(e);
+      return null;
+    }
+  };
+  const exportPdf = only => window.ZiweiPdf.open({
+    chart,
+    bazi: calendarData,
+    hexSrc: hexImageSrc,
+    warn: yujingOf(chart),
+    name: `紫微命卦_${chart.born.split(' 日')[0].replace(/ /g, '')}日_${chart.userInfo.g === 'M' ? '男' : '女'}_${chart.liunian.year}流年`,
+    qa: chatHistory.map((m, i) => [m, i]).filter(([m, i]) => m.type === 'bot' && m.divination && (only === undefined || i === only) && (!m.who || m.who === who(chart))).map(([m, i]) => ({
+      q: !m.isFollowUp && m.q || (chatHistory.slice(0, i).reverse().find(x => x.type === 'user') || {}).text || '',
+      a: m.text,
+      year: m.year,
+      ganZhi: m.ganZhi,
+      div: m.divination,
+      follow: m.isFollowUp
+    }))
+  });
   const handleLocalSave = () => {
     if (isSaving) return;
     if (!chart) {
@@ -1570,6 +1654,21 @@ function ZiweiYiDivine() {
     if (!chart) return;
     /* 雲端版：金鑰可留空，未填時由後端 RAG 的備援金鑰處理，不擋操作 */
     const parentMsg = chatHistory[parentMsgIndex];
+    if (parentMsg.local) {
+      // 陽宅：畫面自己問的。選好就成卦再送，一次講完；answer＝null 是「不選，直接問」
+      const said = answer === null ? "不選，直接問" : String(answer || "").trim();
+      if (!said) return;
+      const yz = answer === null ? "" : yzHexContext(yzPerson, yzDir);
+      setInteractiveInput("");
+      setYzPerson("");
+      setYzDir("");
+      return handleSendText(`${parentMsg.local}\n${answer === null ? "（他不想說誰睡哪一間：照命盤、陽宅通則和他話裡講到的回答，不再問方位。）" : said}`, false, {
+        yz,
+        div: parentMsg.div,
+        shown: said,
+        q: answer === null ? parentMsg.local : undefined
+      });
+    }
     // 只填了年份格、沒打字：答案就是那一年（對盤結果由 generatePrompt 依 maritalYear 算，不靠這句）
     answer = String(answer || "").trim() || (parentMsg.askYear && /^\d{4}$/.test(maritalYear) ? `是 ${maritalYear} 年` : "");
     // 還沒填年份：追問的提示詞叫模型「請他填進回覆框的那一年格」，下一則的回覆框就要真的有那一格
@@ -1593,9 +1692,11 @@ function ZiweiYiDivine() {
     try {
       let divRes = parentMsg.divination || calculateHexagram();
       // 互動回饋屬於追問，isFollowUp 傳入 true，並且強制阻斷急災提示 (includeDisaster = false)
+      /* rx：判斷要不要附貴人、夫妻、六親資料，只看他原本問的和這次答的。連婚姻狀況和上一則全文都拿來比對的話，會附上不相干的資料，回答就跑題 */
       const v3 = V3 ? {
         question: answer,
-        verify: `使用者已回覆${dingRule}`,
+        rx: `${parentMsg.q || ''} ${answer.replace(/；?目前婚姻狀況：.*/, '')}`,
+        verify: V3_VERIFY,
         yz: yzHex,
         prev: v3Prev(parentMsgIndex),
         fallback_palace: parentMsg.palace
@@ -1618,6 +1719,7 @@ function ZiweiYiDivine() {
       setChatHistory(prev => [...prev, {
         type: 'bot',
         text: aiText,
+        who: who(chart),
         divination: divRes,
         year: chart.liunian.year,
         ganZhi: chart.liunian.name,
@@ -1625,6 +1727,8 @@ function ZiweiYiDivine() {
         askYear: yearStill,
         needsInteraction: yearStill || !!(v3Ask(data) ?? needsAnswer(aiText)),
         ask: v3Ask(data),
+        cost: v3Cost(data),
+        q: parentMsg.q,
         palace: parentMsg.palace
       }]);
     } catch (e) {
@@ -1637,15 +1741,26 @@ function ZiweiYiDivine() {
     }
   };
 
+  /* 上一個大限（2026-12-28）：做法同舊版 prevDayunContext，但不叫模型出題，只給它那十年的宮、星和公元年 */
+  const prevDayunText = c => {
+    if (!c || c.prevDayunIdx === -1) return undefined;
+    const p = c.palaces[c.prevDayunIdx],
+      rng = String(p.dayun).match(/(\d+)\s*-\s*(\d+)/),
+      by = c.userInfo.birthYear;
+    if (!rng || !Number.isFinite(by)) return undefined;
+    return `虛歲 ${p.dayun} 歲，對應公元 ${by + +rng[1] - 1} 年 ～ ${by + +rng[2] - 1} 年（程式算好，直接引用）\n大限宮：【${p.name}】（${p.gan}${p.zhi}），星曜：${p.stars.map(x => x.name + (x.hua ? '化' + x.hua : '')).join('、') || '無主星'}`;
+  };
   /* 第 i 則系統回答與它前面那句提問，給 v3 當上一輪摘要 */
   const v3Ask = data => data.tianji_v3 ? data.tianji_v3.result.ask : undefined; // 要使用者回答的那一句；舊版沒有這個欄位
   const v3Prev = i => {
+    while (i >= 0 && !chatHistory[i].divination) i--;
     const m = chatHistory[i];
-    return m && m.divination ? {
-      question: (chatHistory[i - 1] || {}).text || "",
+    return m ? {
+      question: m.q || (chatHistory[i - 1] || {}).text || "",
       answer: m.text
     } : null;
-  };
+  }; // 中間夾了定盤結果這類不是解盤的訊息，往前找最近一則
+  const v3Cost = data => data.tianji_v3 && localStorage.getItem('ni_access_token') === 'trial' ? data.tianji_v3.cost.total : undefined; // 只有試用頁顯示花費
 
   // 【核心修正】加入 includeDisaster 參數，嚴格控制何時輸出急災提示
   const generatePrompt = (userQ, result, activeChart, isFollowUp = false, hasLocalImage = false, topicPalaceData = null, isAgentMode = false, inquiryTimeInfo = null, includeDisaster = true, v3 = null) => {
@@ -1705,7 +1820,8 @@ function ZiweiYiDivine() {
       const fallbackName = hexName.replace('遯', '遁').replace('為', '为');
       tianJiText = TIAN_JI_FULL_TEXT[fallbackName] || "無詳細卦圖口訣，請直接運用師承天紀原意進行易經推斷。";
     }
-    const isDecadeAnalysis = userQ.includes("大運") || userQ.includes("大限") || userQ.includes("十年");
+    const _rx = v3 && v3.rx !== undefined ? v3.rx : userQ;
+    const isDecadeAnalysis = _rx.includes("大運") || _rx.includes("大限") || _rx.includes("十年");
     const starLabel = s => `${s.name}${s.hua ? `(生年化${s.hua})` : ''}${s.liuHua ? `(流年化${s.liuHua})` : ''}`;
     const getPalaceStars = name => {
       const p = activeChart.palaces.find(p => p.name === name);
@@ -1736,9 +1852,9 @@ function ZiweiYiDivine() {
     const 全宮 = `【十二宮星曜】\n` + activeChart.palaces.map(p => `- ${p.name}宮（${p.gan}${p.zhi}）${p.isMing ? '【命】' : ''}${p.isShen ? '【身】' : ''}` + `${p.dayun ? `[大限 ${p.dayun}]` : ''}：` + (p.stars.map(starLabel).join('、') || '無主星')).join('\n');
     const scanContext = `【六親宮位掃描】\n- ${getPalaceStars('父母')}\n- ${getPalaceStars('子女')}\n- ${getPalaceStars('夫妻')}\n- 當前流年：${activeChart.liunian.year} (${activeChart.liunian.name})`;
     /* 【六親應期／關鍵貴人／夫妻定盤】2026-12-05：問到才送；年歲、公元年、出處都由 assets/ziwei-insights.js 算好，模型只負責講。 */
-    const _wantLoss = LOSS_RX.test(userQ),
-      _wantGui = GUI_RX.test(userQ),
-      _wantFuqi = _wantLoss || MARRIAGE_RX.test(userQ);
+    const _wantLoss = LOSS_RX.test(_rx),
+      _wantGui = GUI_RX.test(_rx),
+      _wantFuqi = _wantLoss || MARRIAGE_RX.test(_rx);
     /* 喪偶：每一則都帶【定盤：已知往事】（離婚 2026-12-08 起不對年份，見 ziwei-insights.js MARITAL.divorced）——沒填年份就試問，填了就逐年對盤，並把同一天十二個時辰各排一盤對照。 */
     const _again = marital === 'widowed',
       _my = /^\d{4}$/.test(maritalYear) ? +maritalYear : 0;
@@ -1831,6 +1947,14 @@ ${(() => {
       const lo = ds.length ? Math.min(...ds) : n,
         hi = ds.length ? Math.max(...ds) : n;
       const b = `${base.getFullYear()} 年 ${base.getMonth() + 1} 月 ${base.getDate()} 日`;
+      /* v3：加上以日計的近期。原本最短是「n 日」，問幾天內的事也只能答到很遠 */
+      const digits = lo === hi ? `${lo}` : `${lo}～${hi}`;
+      const day = k => {
+          const d = addD(k);
+          return `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+        },
+        span = (f, x, y) => x === y ? `約 **${f(x)}** 前後` : `約 **${f(x)} ～ ${f(y)}**`;
+      if (v3) return [`  - **起算日＝問卦當日 ${b}**（不是流年盤的年份）。下列取象之期已由程式算出，直接引用，不要自己再換算：`, `    - 〔以日計〕取其位數為日（${digits} 日）：${span(day, lo, hi)}`, `    - 〔以日計〕${n} 日：約 **${day(n)}** 前後`, `    - 〔以月計〕取其位數為月（${digits} 個月）：${span(k => fmt(addM(k)), lo, hi)}`, `    - 〔以月計〕${n} 個月：約 **${fmt(addM(n))}**`, `  - 先看他問的事本來多快會有結果，再挑尺度：這幾天、這幾週就見分曉的（人什麼時候回來、消息什麼時候到、東西找不找得到）用〔以日計〕，寫到日；幾個月到一年的用位數為月；長遠的事才用最後一項。尺度差太多的不要用。`, `  - 只能從上列已算好的日期裡選，原樣寫出。講的是取象之期，不是倒數計時。`].join("\n");
       return [`  - **起算日＝問卦當日 ${b}**（不是流年盤的年份）。下列取象之期已由程式算出，`, `    **直接引用，不要自己再換算**：`, `    - 以日計（${n} 日）：約 **${fmt(addD(n))}**`, `    - 以月計（${n} 個月）：約 **${fmt(addM(n))}**`, `    - 取其位數為月（${lo}～${hi} 個月）：約 **${fmt(addM(lo))} ～ ${fmt(addM(hi))}**`, `  - 依卦理與事之遠近擇一，但**只能從上列已算好的區間裡選**，並原樣寫出公元年月。`, `    上列每一項都晚於起算日；**若你寫出早於 ${base.getFullYear()} 年 ${base.getMonth() + 1} 月的應期，即為算錯**。`, `  - 仍照體例：講的是取象之期，不是倒數計時。`].join("\n");
     })()}`;
 
@@ -1867,9 +1991,13 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
         lm = Math.abs(today.getMonth()),
         cy = activeChart.liunian.year;
       const past = m => cy < ly || cy === ly && m < lm; // 農曆月份已經過了：不當成未來的提醒
+      const {
+        rx,
+        ...sent
+      } = v3; // rx 只在這一頁用，不送出去
       return {
         question: userQ,
-        ...v3,
+        ...sent,
         chart: window.ZiweiPatterns.chartJson(c, a),
         fuzzy: a.待預篩,
         insights: ins && {
@@ -1891,7 +2019,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
         alerts: disasterContext.replace(/\*\*(\d+)月\*\*/g, (t, m) => `農曆${m}月${past(+m) ? '（已過）' : '（還沒過）'}`),
         divination: divContext,
         person: `${baziText}\n五行局：${activeChart.bureauInfo.name}；虛歲 ${activeChart.userInfo.age}\n${genderRoleProtocol}`,
-        time: `- 問卦當下：${_inq}（公元 ${_nowY} 年，農曆 ${lm} 月 ${today.getDay()} 日）\n- 檢視的流年：${activeChart.liunian.year} 年（${activeChart.liunian.name}）\n- 驗證年份：${verificationYear} 年（${verificationType}）`
+        time: `- 問卦當下：${_inq}（公元 ${_nowY} 年，農曆 ${lm} 月 ${today.getDay()} 日）\n- 檢視的流年：${activeChart.liunian.year} 年（${activeChart.liunian.name}）`
       };
     }
     return `${timeAnchor}\n----------------\n${coreSystemLogic}\n----------------\n${baziText}\n${底圖}\n${全宮}\n${scanContext}\n${insightContext}\n${siHuaContext}\n${chartContext}\n${topicContext}\n${prevDayunContext}\n${divContext}\n${taskInstruction}\n${disasterContext}\n${verificationProtocol}\n${genderRoleProtocol}\n【用戶問題】：${userQ}`;
@@ -1909,9 +2037,15 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
 
   // 第二個參數：這一輪是不是「陽宅佈局」那條路。由按鈕決定，不解析模型的標點
   // （2026-09-10 第五次修：模型連問號都不寫，靠文字判定必然漏）。
-  const handleSendText = async (overrideText = null, yzAsk = false) => {
+  // extra：陽宅已選好的人與方位、先起好的卦
+  const handleSendText = async (overrideText = null, yzAsk = false, extra = null) => {
     const text = overrideText || inputText.trim();
     if (!text || !chart) return;
+    if (V3 && !isFollowUpMode && (!extra || extra.yz === undefined) && HOUSE_RX.test(text) && !/東|西|南|北/.test(text)) {
+      // 打字問陽宅、又沒說哪個方位：先在畫面上問
+      if (!overrideText) setInputText("");
+      return askYz(text, extra && extra.div || calculateHexagram(null, text));
+    }
     /* 雲端版：金鑰可留空，未填時由後端 RAG 的備援金鑰處理，不擋操作 */
     let divRes;
     let isFollowUpAction = false;
@@ -1943,11 +2077,11 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
       calculateChart(nextYearVal);
       timeJumpInfo = ` (已自動跳轉至 ${nextYearVal} 年)`;
     }
-    if (isFollowUpMode && activeHexagramInfo) {
+    if (isFollowUpMode && activeHexagramInfo && !extra) {
       divRes = activeHexagramInfo;
       isFollowUpAction = true;
     } else {
-      divRes = calculateHexagram(null, text);
+      divRes = extra && extra.div || calculateHexagram(null, text);
       setActiveHexagramInfo(divRes);
       setIsImageModalOpen(true);
     }
@@ -1955,15 +2089,15 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
       ganZhi: divRes.ganZhiTime || "",
       gregorian: divRes.gregorianTime || ""
     };
-    const newHistory = [...chatHistory, {
+    const asked = {
       type: 'user',
-      text: text + timeJumpInfo,
+      text: (extra && extra.shown || text) + timeJumpInfo,
       year: activeChart.liunian.year,
       ganZhi: activeChart.liunian.name,
       isFollowUp: isFollowUpAction,
       inquiryTime: inquiryTimeData
-    }];
-    setChatHistory(newHistory);
+    };
+    setChatHistory(h => [...h, asked]);
     setInputText("");
     setIsLoading(true);
     const hasLocal = !!hexImageSrc(divRes.id);
@@ -2056,9 +2190,10 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
       /* v3：宮位交給後端預篩，這裡的關鍵字結果只當備案；舊表把「母、媽」歸兄弟宮，查無出處，改父母宮。 */
       const lastBot = chatHistory.length - 1,
         fb = topicPalaceData && topicPalaceData.name;
-      const replied = isFollowUpAction && chatHistory.slice(chatHistory.map(m => m.type === 'user' && !m.isFollowUp).lastIndexOf(true)).some(m => m.type === 'user' && m.text.startsWith('(回覆系統提問)')); // 這一題有沒有真的答過定盤
       const v3 = V3 ? {
-        verify: replied ? "使用者已回覆" : "尚未驗證",
+        verify: V3_VERIFY,
+        prev_dayun: isFollowUpAction ? undefined : prevDayunText(activeChart),
+        yz: extra ? extra.yz : undefined,
         prev: isFollowUpAction ? v3Prev(lastBot) : null,
         fallback_palace: isFollowUpAction ? (chatHistory[lastBot] || {}).palace : fb === '兄弟' && /[母媽]/.test(text) && !/[兄弟姐妹]/.test(text) ? '父母' : fb
       } : null;
@@ -2098,6 +2233,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
       setChatHistory(prev => [...prev, {
         type: 'bot',
         text: aiText,
+        who: who(activeChart),
         divination: {
           ...divRes,
           tianJiDesc: tianJiDesc
@@ -2108,6 +2244,8 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
         inquiryTime: inquiryTimeData,
         needsInteraction: yzAsk || askYear || !!(v3Ask(data) ?? needsAnswer(aiText)),
         ask: v3Ask(data),
+        cost: v3Cost(data),
+        q: extra && extra.q || text,
         yzMode: yzAsk,
         askYear,
         palace
@@ -2196,8 +2334,11 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     }
   };
   const handleFengShui = () => {
-    handleSendText("請根據我的命盤與田宅宮，以您的「陽宅風水」理論，告訴我目前最適合睡在哪個方位？需要注意哪些居家煞氣？", true);
+    const q = "請根據我的命盤與田宅宮，以您的「陽宅風水」理論，告訴我目前最適合睡在哪個方位？需要注意哪些居家煞氣？";
+    if (V3 && chart) return askYz(q, calculateHexagram(null, q));
+    handleSendText(q, true);
   };
+  const dpOn = V3; // v3 不定盤：回覆框不放「那一年有沒有發生」的選單
   const gridConfig = [{
     idx: 5,
     r: 1,
@@ -2565,10 +2706,16 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     className: "bg-amber-900 text-yellow-100 p-3 shadow-lg border-b-4 border-yellow-600 shrink-0 flex justify-between items-center"
   }, /*#__PURE__*/React.createElement("div", {
     className: "flex items-center gap-2"
-  }, /*#__PURE__*/React.createElement(Compass, {
-    size: 24,
-    className: "text-yellow-400"
-  }), /*#__PURE__*/React.createElement("h1", {
+  }, /*#__PURE__*/React.createElement("svg", {
+    width: "24",
+    height: "24",
+    viewBox: "0 0 24 24",
+    className: "text-yellow-400 shrink-0",
+    "aria-hidden": "true"
+  }, /*#__PURE__*/React.createElement("path", {
+    d: "M12 0c1 7.2 4.8 11 12 12-7.2 1-11 4.8-12 12-1-7.2-4.8-11-12-12C7.2 11 11 7.2 12 0z",
+    fill: "currentColor"
+  })), /*#__PURE__*/React.createElement("h1", {
     className: "text-lg font-bold tracking-widest"
   }, "\u5929\u7D00\xB7\u6613\u5366\u795E\u6A5F v25.02")), /*#__PURE__*/React.createElement("div", {
     className: "flex items-center gap-2"
@@ -2826,15 +2973,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     className: "text-sm font-bold text-stone-600 whitespace-nowrap"
   }, chart.bureauInfo.name), /*#__PURE__*/React.createElement("div", {
     className: "text-[10px] text-stone-400"
-  }, "\u865B\u6B72 ", chart.userInfo.age))), disasterFlags.length > 0 && /*#__PURE__*/React.createElement("div", {
-    className: "mx-2 bg-red-100 border border-red-500 rounded p-1 text-[9px] text-red-800 font-bold animate-pulse text-left max-h-[4.6em] overflow-y-auto shrink"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "flex items-center gap-1 mb-1 border-b border-red-300"
-  }, /*#__PURE__*/React.createElement(AlertCircle, {
-    size: 10
-  }), " \u6D41\u5E74\u9808\u7559\u610F\u4E4B\u8655"), disasterFlags.filter(f => f.type !== 'month').map((f, i) => /*#__PURE__*/React.createElement("div", {
-    key: i
-  }, "\u2022 ", f.msg))), /*#__PURE__*/React.createElement("div", {
+  }, "\u865B\u6B72 ", chart.userInfo.age))), /*#__PURE__*/React.createElement("div", {
     className: "flex justify-around items-center px-2 font-serif"
   }, /*#__PURE__*/React.createElement("div", {
     className: "flex flex-col items-center"
@@ -2915,7 +3054,36 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     className: "animate-spin text-amber-800"
   }), /*#__PURE__*/React.createElement("span", {
     className: "text-xs"
-  }, "\u7B49\u5F85\u842C\u5E74\u66C6\u521D\u59CB\u5316..."))), /*#__PURE__*/React.createElement("div", {
+  }, "\u7B49\u5F85\u842C\u5E74\u66C6\u521D\u59CB\u5316...")), chart && calendarData && /*#__PURE__*/React.createElement("button", {
+    onClick: () => exportPdf(),
+    className: "mt-2 mb-1 flex items-center gap-1 bg-amber-800 text-yellow-100 px-4 py-2 rounded-full text-sm font-bold border border-yellow-600 hover:bg-amber-900 shadow"
+  }, /*#__PURE__*/React.createElement(Download, {
+    size: 16
+  }), " \u8F38\u51FA PDF\uFF08\u547D\u76E4\uFF0B\u5366\uFF09"), chart && (() => {
+    const w = yujingOf(chart);
+    if (!w) return null;
+    const bold = t => String(t).split(/\*\*(.+?)\*\*/g).map((x, i) => i % 2 ? /*#__PURE__*/React.createElement("strong", {
+      key: i
+    }, x) : x);
+    return /*#__PURE__*/React.createElement("section", {
+      "aria-label": w.title,
+      className: "w-full mt-2 mb-1 bg-white border border-red-300 border-l-4 border-l-red-700 rounded-lg p-3 text-sm leading-6 text-stone-800 shadow-sm"
+    }, /*#__PURE__*/React.createElement("h2", {
+      className: "font-bold text-red-800 flex items-center gap-1 mb-1"
+    }, /*#__PURE__*/React.createElement(AlertCircle, {
+      size: 16
+    }), " ", w.title), w.lines.map((l, i) => /*#__PURE__*/React.createElement("div", {
+      key: i,
+      className: l.past ? 'mt-2 text-stone-500' : 'mt-2'
+    }, /*#__PURE__*/React.createElement("div", null, bold(l.text)), l.note && /*#__PURE__*/React.createElement("div", {
+      className: "text-xs text-stone-500 leading-5"
+    }, l.note))), w.next > 0 && /*#__PURE__*/React.createElement("button", {
+      onClick: () => adjustYear(w.next - chart.liunian.year),
+      className: "mt-3 text-sm font-bold text-red-800 underline"
+    }, "\u770B ", w.next, " \u5E74\u5EA6\u9810\u8B66 \u2192"), /*#__PURE__*/React.createElement("div", {
+      className: "mt-2 text-xs text-stone-400"
+    }, "\u9019\u662F\u6392\u76E4\u6642\u7A0B\u5F0F\u5F9E\u6D41\u5E74\u3001\u6D41\u6708\u5316\u5FCC\u7B97\u51FA\u7684\u63D0\u9192\uFF0C\u4E0D\u662F\u9810\u8A00\uFF0C\u4E5F\u4E0D\u662F\u8A3A\u65B7\u3002"));
+  })()), /*#__PURE__*/React.createElement("div", {
     className: "w-full lg:w-[55%] flex flex-col h-[500px] lg:h-auto bg-white border-l border-amber-900 shadow-inner relative"
   }, /*#__PURE__*/React.createElement("div", {
     className: "bg-yellow-50 p-2 border-b border-yellow-200 flex items-center justify-between shrink-0"
@@ -2985,7 +3153,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     className: "text-[8px] bg-green-50 text-green-700 px-1 rounded border border-green-100 flex items-center gap-0.5"
   }, /*#__PURE__*/React.createElement(MessageSquare, {
     size: 8
-  }), " \u8ACB\u6C42\u9A57\u8B49")) : /*#__PURE__*/React.createElement("span", {
+  }), " ", dpOn ? '等您回答' : '請求驗證')) : /*#__PURE__*/React.createElement("span", {
     className: "opacity-80"
   }, "\u554F ", msg.year, " ", msg.isFollowUp && "(追問)"), msg.type === 'bot' && /*#__PURE__*/React.createElement("button", {
     onClick: () => playTTS(msg.text, idx),
@@ -3007,13 +3175,20 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     className: "text-[10px] flex items-center gap-1 text-blue-600 hover:underline bg-blue-50 px-2 py-1 rounded"
   }, /*#__PURE__*/React.createElement(ImageIcon, {
     size: 12
-  }), " \u9EDE\u6B64\u67E5\u770B\u3010", msg.divination.ben.name, "\u3011\u539F\u5716")), msg.type === 'bot' && msg.needsInteraction && !chatHistory[idx + 1] && /*#__PURE__*/React.createElement("div", {
+  }), " \u9EDE\u6B64\u67E5\u770B\u3010", msg.divination.ben.name, "\u3011\u539F\u5716"), (!msg.who || msg.who === who(chart)) && /*#__PURE__*/React.createElement("button", {
+    onClick: () => exportPdf(idx),
+    className: "text-[10px] flex items-center gap-1 text-amber-900 hover:underline bg-amber-100 px-2 py-1 rounded"
+  }, /*#__PURE__*/React.createElement(Download, {
+    size: 12
+  }), " \u9019\u4E00\u984C\u5B58\u6210 PDF"), msg.cost !== undefined && /*#__PURE__*/React.createElement("span", {
+    className: "text-[10px] text-stone-400 self-center"
+  }, "\u9019\u4E00\u984C US$", msg.cost.toFixed(3))), msg.type === 'bot' && msg.needsInteraction && !chatHistory[idx + 1] && /*#__PURE__*/React.createElement("div", {
     className: "mt-3 bg-green-50 border border-green-200 p-2 rounded-lg animate-in slide-in-from-top-2"
   }, /*#__PURE__*/React.createElement("div", {
     className: "text-xs font-bold text-green-800 mb-1 flex items-center gap-1"
   }, /*#__PURE__*/React.createElement(CheckSquare, {
     size: 12
-  }), " ", msg.yzMode || isYzAsk(msg.ask ?? msg.text) ? "請回答上面的提問：" : "請回饋事實，以利定盤："), /*#__PURE__*/React.createElement("div", {
+  }), " ", msg.yzMode || isYzAsk(msg.ask ?? msg.text) || dpOn ? "請回答上面的提問：" : "請回饋事實，以利定盤："), /*#__PURE__*/React.createElement("div", {
     className: "flex flex-wrap gap-2"
   }, msg.askYear && marital === 'widowed' && /*#__PURE__*/React.createElement("label", {
     className: "w-full flex items-center gap-2 text-xs text-green-900"
@@ -3028,7 +3203,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     className: "w-20 border border-green-300 rounded px-2 py-1 bg-white focus:outline-none focus:border-green-500"
   }), "\u586B\u4E86\uFF0C\u7CFB\u7D71\u6703\u62FF\u9019\u4E00\u5E74\u5C0D\u76E4"), !(msg.yzMode || isYzAsk(msg.ask ?? msg.text)) && /*#__PURE__*/React.createElement("div", {
     className: "flex gap-2 w-full"
-  }, /*#__PURE__*/React.createElement("select", {
+  }, !dpOn && /*#__PURE__*/React.createElement("select", {
     value: yzDing,
     onChange: e => {
       setYzDing(e.target.value);
@@ -3052,7 +3227,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
   }, "\u76EE\u524D\u5A5A\u59FB\u72C0\u6CC1\u2026"), [["single", "未婚"], ["married", "已婚"], ["divorced", "離婚"], ["widowed", "喪偶"]].map(([k, v]) => /*#__PURE__*/React.createElement("option", {
     key: k,
     value: k
-  }, v)))), (msg.yzMode || isYzAsk(msg.ask ?? msg.text)) && !dingDone && /*#__PURE__*/React.createElement("select", {
+  }, v)))), (msg.yzMode || isYzAsk(msg.ask ?? msg.text)) && !dingDone && !dpOn && /*#__PURE__*/React.createElement("select", {
     value: yzDing,
     onChange: e => {
       setYzDing(e.target.value);
@@ -3092,7 +3267,7 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
     value: x
   }, x)))), /*#__PURE__*/React.createElement("input", {
     type: "text",
-    placeholder: msg.yzMode || isYzAsk(msg.ask ?? msg.text) ? "例如：長子，住正東那間..." : "例如：是，去年八月確實發生過...",
+    placeholder: msg.yzMode || isYzAsk(msg.ask ?? msg.text) ? "例如：長子，住正東那間..." : dpOn ? "請在這裡回答..." : "例如：是，去年八月確實發生過...",
     className: "flex-1 text-xs border border-green-300 rounded px-2 py-1 focus:outline-none focus:border-green-500",
     value: interactiveInput,
     onChange: e => setInteractiveInput(e.target.value),
@@ -3100,13 +3275,16 @@ ${timeAnchor}{{PROMPT:zw_coreSystemLogic_4}}${verificationYear}{{PROMPT:zw_coreS
   }), /*#__PURE__*/React.createElement("button", {
     onClick: () => handleInteractiveSubmit(interactiveInput, idx),
     className: "bg-green-600 text-white text-xs px-3 py-1 rounded hover:bg-green-700 transition-colors"
-  }, "\u78BA\u8A8D")))))), isLoading && /*#__PURE__*/React.createElement("div", {
+  }, "\u78BA\u8A8D"), msg.local && /*#__PURE__*/React.createElement("button", {
+    onClick: () => handleInteractiveSubmit(null, idx),
+    className: "text-xs px-2 py-1 text-stone-500 underline"
+  }, "\u4E0D\u9078\uFF0C\u76F4\u63A5\u554F")))))), isLoading && /*#__PURE__*/React.createElement("div", {
     className: "flex justify-center items-center gap-2"
   }, /*#__PURE__*/React.createElement(Loader2, {
     className: "animate-spin text-amber-800"
   }), V3 && /*#__PURE__*/React.createElement("span", {
     className: "text-xs text-stone-500"
-  }, "\u65B0\u7248\u63A8\u6F14\u4E2D\uFF0C\u7D04\u9700\u4E00\u5206\u591A\u9418"))), /*#__PURE__*/React.createElement("div", {
+  }, "\u65B0\u7248\u63A8\u6F14\u4E2D\uFF0C\u7D04\u9700 30 \u5230 50 \u79D2"))), /*#__PURE__*/React.createElement("div", {
     className: "bg-white border-t border-stone-200 p-2 shrink-0 space-y-2"
   }, chart ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "flex gap-2 overflow-x-auto no-scrollbar pb-1"
