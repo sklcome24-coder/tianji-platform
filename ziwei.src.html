@@ -873,7 +873,7 @@
               setTimeout(() => chatEndRef.current && (chatEndRef.current.scrollTop = chatEndRef.current.scrollHeight), 60);
           };
           /* 年度預警（2026-12-28）：只用排盤算好的 alertFlags，不呼叫模型、不扣題；畫面和 PDF 是同一份文字 */
-          const yujingOf = (c) => { if (!c || !window.ZiweiYujing) return null; try { const t = window.Solar.fromDate(new Date()).getLunar(); return window.ZiweiYujing.build(c, { y: t.getYear(), m: Math.abs(t.getMonth()) }); } catch (e) { console.error(e); return null; } };
+          const yujingOf = (c) => { if (!c || !window.ZiweiYujing) return null; try { const t = window.Solar.fromDate(new Date()).getLunar(); return window.ZiweiYujing.build(c, { y: t.getYear(), m: Math.abs(t.getMonth()) }, marital); } catch (e) { console.error(e); return null; } };
           const exportPdf = (only) => window.ZiweiPdf.open({
               chart, bazi: calendarData, hexSrc: hexImageSrc, warn: yujingOf(chart),
               name: `紫微命卦_${chart.born.split(' 日')[0].replace(/ /g, '')}日_${chart.userInfo.g === 'M' ? '男' : '女'}_${chart.liunian.year}流年`,
